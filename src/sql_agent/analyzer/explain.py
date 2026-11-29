@@ -55,6 +55,10 @@ def explain(conn: Connection, query: str) -> tuple[dict[str, Any], str]:
         stmt = sql.SQL("EXPLAIN (GENERIC_PLAN, FORMAT JSON) ") + sql.SQL(attempt)
         try:
             row = conn.execute(stmt).fetchone()
+        except psycopg.OperationalError:
+            # Connexion perdue ou délai dépassé : ce n'est pas la faute de la requête.
+            # L'API transforme ces erreurs en 503 / 504 avec un message clair.
+            raise
         except psycopg.Error as exc:
             last_error = exc
             continue
