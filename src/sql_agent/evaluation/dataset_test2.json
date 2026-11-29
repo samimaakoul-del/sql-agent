@@ -1,0 +1,143 @@
+{
+  "description": "Jeu de test inédit « test2 » : 20 requêtes écrites et annotées APRÈS l'analyse des erreurs L2 et AVANT toute correction des règles (voir l'historique Git : ce fichier est commité avant les améliorations L3). Il sert uniquement à mesurer L3 ; il ne doit pas servir à régler l'agent. cause = null : aucun problème à signaler ou aucun index utile (pièges).",
+  "queries": [
+    {
+      "id": "U01", "slow": true,
+      "sql": "SELECT * FROM orders WHERE customer_id = 4242 AND status = 'pending'",
+      "cause": "index_manquant",
+      "expected_indexes": ["orders(customer_id, status)"],
+      "acceptable_indexes": ["orders(customer_id)"]
+    },
+    {
+      "id": "U02", "slow": true,
+      "sql": "SELECT id, full_name FROM customers WHERE lower(email) = 'client77@example.com'",
+      "cause": "fonction_sur_colonne",
+      "expected_indexes": ["customers(lower(email))"]
+    },
+    {
+      "id": "U03", "slow": true,
+      "sql": "SELECT id, customer_id FROM orders WHERE total BETWEEN 250 AND 250.5",
+      "cause": "index_manquant",
+      "expected_indexes": ["orders(total)"]
+    },
+    {
+      "id": "U04", "slow": true,
+      "sql": "SELECT count(*) FROM orders WHERE created_at::date = current_date - 3",
+      "cause": "cast_empeche_index",
+      "expected_indexes": ["orders(created_at)"],
+      "expected_rewrite": "SELECT count(*) FROM orders WHERE created_at >= current_date - 3 AND created_at < current_date - 2",
+      "note": "Réécrire en intervalle sur created_at, puis index sur created_at."
+    },
+    {
+      "id": "U05", "slow": true,
+      "sql": "SELECT * FROM customers WHERE country IN ('MA', 'FR')",
+      "cause": null,
+      "expected_indexes": [],
+      "note": "Piège : 2 pays sur 8, soit ~25 % de la table ; un parcours complet reste le meilleur plan."
+    },
+    {
+      "id": "U06", "slow": true,
+      "sql": "SELECT id, total FROM orders WHERE status = 'delivered' AND created_at >= now() - interval '7 days'",
+      "cause": "index_manquant",
+      "expected_indexes": ["orders(status, created_at)"],
+      "acceptable_indexes": ["orders(created_at)", "orders(created_at, status)"]
+    },
+    {
+      "id": "U07", "slow": true,
+      "sql": "SELECT c.email, o.total FROM customers c JOIN orders o ON o.customer_id = c.id WHERE c.email = 'client500@example.com'",
+      "cause": "jointure_inefficace",
+      "expected_indexes": ["customers(email)", "orders(customer_id)"],
+      "note": "Le coût dominant est la lecture complète de orders (1 M lignes) pour la jointure ; il faut aussi trouver le client sans parcourir customers."
+    },
+    {
+      "id": "U08", "slow": true,
+      "sql": "SELECT count(*) FROM orders WHERE total > 20",
+      "cause": null,
+      "expected_indexes": [],
+      "note": "Piège : la condition garde ~98 % des lignes ; aucun index n'aide."
+    },
+    {
+      "id": "U09", "slow": true,
+      "sql": "SELECT id, email FROM customers WHERE full_name LIKE '%ent 4321%'",
+      "cause": "joker_en_tete",
+      "expected_indexes": [],
+      "note": "Joker en tête : un B-tree ne sert à rien ; seul un index trigramme (pg_trgm) aiderait."
+    },
+    {
+      "id": "U10", "slow": true,
+      "sql": "SELECT count(*) FROM orders WHERE extract(year FROM created_at) = 2025",
+      "cause": "fonction_sur_colonne",
+      "expected_indexes": [],
+      "note": "Fonction sur la colonne ; même réécrite en intervalle, une année représente ~1/3 de la table : un index n'aiderait pas."
+    },
+    {
+      "id": "U11", "slow": true,
+      "sql": "SELECT * FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE customer_id = 123)",
+      "cause": "jointure_inefficace",
+      "expected_indexes": ["orders(customer_id)", "order_items(order_id)"],
+      "note": "La lecture complète de order_items (2,5 M lignes) domine ; il faut aussi l'index sur orders.customer_id."
+    },
+    {
+      "id": "U12", "slow": true,
+      "sql": "SELECT id, total FROM orders ORDER BY created_at DESC LIMIT 50",
+      "cause": "tri_sans_index",
+      "expected_indexes": ["orders(created_at)"]
+    },
+    {
+      "id": "U13", "slow": true,
+      "sql": "SELECT * FROM customers WHERE id BETWEEN 100 AND 200",
+      "cause": null,
+      "expected_indexes": [],
+      "note": "Piège : intervalle sur la clé primaire, déjà indexée."
+    },
+    {
+      "id": "U14", "slow": true,
+      "sql": "SELECT * FROM orders WHERE customer_id = 777 ORDER BY total DESC LIMIT 3",
+      "cause": "index_manquant",
+      "expected_indexes": ["orders(customer_id, total)"],
+      "acceptable_indexes": ["orders(customer_id)"],
+      "note": "Le filtre est le vrai problème ; l'index idéal couvre filtre + tri."
+    },
+    {
+      "id": "U15", "slow": true,
+      "sql": "SELECT count(*) FROM order_items WHERE quantity = 5",
+      "cause": "index_manquant",
+      "expected_indexes": ["order_items(quantity)"],
+      "note": "Annoté d'abord comme piège (~20 % des lignes), corrigé après mesure HypoPG de la vérité terrain : un index sur quantity permet un parcours d'index seul pour compter (gain estimé 63 % ≥ 30 %). Règle d'étiquetage appliquée, avant toute exécution de l'agent."
+    },
+    {
+      "id": "U16", "slow": true,
+      "sql": "SELECT * FROM customers WHERE email = 'client9@example.com' OR email = 'client10@example.com'",
+      "cause": "index_manquant",
+      "expected_indexes": ["customers(email)"]
+    },
+    {
+      "id": "U17", "slow": true,
+      "sql": "SELECT id FROM orders WHERE total::int = 250",
+      "cause": "cast_empeche_index",
+      "expected_indexes": ["orders(total)"],
+      "acceptable_indexes": ["orders(((total)::integer))"],
+      "note": "Réécrire en intervalle (total >= 249.5 AND total < 250.5) puis index sur total, ou index sur l'expression."
+    },
+    {
+      "id": "U18", "slow": true,
+      "sql": "SELECT p.name, sum(oi.quantity) FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.name",
+      "cause": null,
+      "expected_indexes": [],
+      "note": "Piège : agrégat sur toute la table order_items, aucun index ne peut éviter de tout lire."
+    },
+    {
+      "id": "U19", "slow": true,
+      "sql": "SELECT id, email FROM customers WHERE created_at > now() - interval '2 days'",
+      "cause": "index_manquant",
+      "expected_indexes": ["customers(created_at)"]
+    },
+    {
+      "id": "U20", "slow": true,
+      "sql": "SELECT * FROM orders WHERE customer_id = 55 AND created_at >= now() - interval '1 year'",
+      "cause": "index_manquant",
+      "expected_indexes": ["orders(customer_id, created_at)"],
+      "acceptable_indexes": ["orders(customer_id)"]
+    }
+  ]
+}

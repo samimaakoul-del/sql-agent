@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from sql_agent import __version__
 from sql_agent.analyzer import AnalysisError, analyze
 from sql_agent.analyzer.explain import table_info
-from sql_agent.analyzer.rules import relations
+from sql_agent.analyzer.rules import confirmed_cause, relations
 from sql_agent.collector import fetch_slow_queries
 from sql_agent.collector.slow_queries import OrderBy
 from sql_agent.db import connect
@@ -252,8 +252,9 @@ def validate_indexes(body: ValidateIn, conn: Connection) -> ValidateOut:
         rewritten = evaluate(conn, d.rewritten_query, candidates) if d.rewritten_query else None
     except AnalysisError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    measured = original.accepted or (rewritten.accepted if rewritten else [])
     return ValidateOut(
-        primary_cause=d.primary_cause,
+        primary_cause=confirmed_cause(d.primary_cause, bool(measured)),
         original=_validation_out(original),
         rewritten=_validation_out(rewritten) if rewritten else None,
         rejected_indexes=rejected,

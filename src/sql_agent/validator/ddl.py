@@ -17,6 +17,10 @@ _DDL = re.compile(
 )
 _PLAIN_COL = re.compile(r"^(\w+)(?:\s+(?:asc|desc))?$", re.IGNORECASE)
 _EXPR_COL = re.compile(r"^\(?\s*(lower|upper)\(\s*(\w+)\s*\)\s*\)?$", re.IGNORECASE)
+# Recherche par préfixe (LIKE 'abc%') avec une collation non « C »
+_OPCLASS_COL = re.compile(r"^(\w+)\s+(text_pattern_ops|varchar_pattern_ops)$", re.IGNORECASE)
+# Calcul entre deux colonnes : (a * b), (a + b)...
+_ARITH_COL = re.compile(r"^\(\s*\(?\s*(\w+)\s*([*/+-])\s*(\w+)\s*\)?\s*\)$")
 
 
 class InvalidIndexError(ValueError):
@@ -48,6 +52,17 @@ def parse_index_ddl(ddl: str, tables: dict[str, TableInfo]) -> IndexCandidate:
             if col not in known:
                 raise InvalidIndexError(f"Colonne inconnue : {table}.{col}")
             columns.append(f"{func}({col})")
+        elif opc := _OPCLASS_COL.match(part):
+            col, opclass = opc.group(1).lower(), opc.group(2).lower()
+            if col not in known:
+                raise InvalidIndexError(f"Colonne inconnue : {table}.{col}")
+            columns.append(f"{col} {opclass}")
+        elif arith := _ARITH_COL.match(part):
+            a, op, b = arith.group(1).lower(), arith.group(2), arith.group(3).lower()
+            for col in (a, b):
+                if col not in known:
+                    raise InvalidIndexError(f"Colonne inconnue : {table}.{col}")
+            columns.append(f"({a} {op} {b})")
         else:
             raise InvalidIndexError(f"Colonne ou expression non autorisée : {part!r}")
     if not 1 <= len(columns) <= 3:

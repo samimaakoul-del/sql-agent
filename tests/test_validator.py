@@ -37,6 +37,9 @@ TABLES = {
             "orders(customer_id)",
         ),
         ("CREATE INDEX ON customers ((lower(email)))", "customers(lower(email))"),
+        ("CREATE INDEX ON customers (email text_pattern_ops)", "customers(email text_pattern_ops)"),
+        ("CREATE INDEX ON orders (((customer_id * id)))", "orders((customer_id * id))"),
+        ("CREATE INDEX ON orders ((customer_id + id))", "orders((customer_id + id))"),
     ],
 )
 def test_ddl_accepte(ddl: str, expected: str) -> None:
@@ -53,6 +56,9 @@ def test_ddl_accepte(ddl: str, expected: str) -> None:
         "CREATE INDEX ON orders ((pg_sleep(10)))",  # expression non autorisée
         "CREATE INDEX ON orders (id, customer_id, status, created_at)",  # trop de colonnes
         "CREATE UNIQUE INDEX ON orders (customer_id)",
+        "CREATE INDEX ON orders ((customer_id * pirate))",  # colonne inconnue dans le calcul
+        "CREATE INDEX ON customers (email pirate_ops)",  # classe d'opérateurs inconnue
+        "CREATE INDEX ON orders ((customer_id * id * status))",  # calcul trop complexe
     ],
 )
 def test_ddl_refuse(ddl: str) -> None:

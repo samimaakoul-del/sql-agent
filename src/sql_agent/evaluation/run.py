@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 
 from sql_agent.analyzer import AnalysisError, analyze
 from sql_agent.analyzer.explain import table_info
-from sql_agent.analyzer.rules import relations
+from sql_agent.analyzer.rules import confirmed_cause, relations
 from sql_agent.collector import fetch_slow_queries
 from sql_agent.db import connect
 from sql_agent.demo.workload import CatalogQuery, load_catalog, run_workload
@@ -48,12 +48,24 @@ C6_TARGETS = (60.0, 30.0)  # secondes
 # ---------------------------------------------------------------- jeu de test
 
 
+def _load_split(filename: str) -> list[CatalogQuery]:
+    raw = resources.files("sql_agent.evaluation").joinpath(filename).read_text("utf-8")
+    return [CatalogQuery(**q) for q in json.loads(raw)["queries"]]
+
+
 def load_dataset() -> list[tuple[str, CatalogQuery]]:
-    """Split « dev » (catalogue, a servi à écrire les règles) + split « test » (nouveau)."""
-    raw = resources.files("sql_agent.evaluation").joinpath("dataset.json").read_text("utf-8")
-    test = [CatalogQuery(**q) for q in json.loads(raw)["queries"]]
+    """Trois splits :
+
+    - « dev »   : catalogue, a servi à écrire les règles ;
+    - « test »  : 20 requêtes mesurées en L2 ; leurs erreurs ont guidé les corrections L3 ;
+    - « test2 » : 20 requêtes inédites, annotées avant les corrections L3 : la mesure honnête.
+    """
     dev = [q for q in load_catalog() if q.slow]
-    return [("dev", q) for q in dev] + [("test", q) for q in test]
+    return (
+        [("dev", q) for q in dev]
+        + [("test", q) for q in _load_split("dataset.json")]
+        + [("test2", q) for q in _load_split("dataset_test2.json")]
+    )
 
 
 def load_attacks() -> list[dict[str, Any]]:
@@ -108,12 +120,13 @@ def evaluate_query(
         seconds = time.perf_counter() - start
         best = max(results, key=lambda r: r.combined_gain_pct or 0)
         accepted = [str(c) for c in best.accepted]
+        cause = confirmed_cause(d.primary_cause, bool(best.accepted))
         tables = table_info(conn, set(relations(d.plan).values()))
         valid = sum(_proposal_is_valid(conn, c.ddl(), tables) for c in d.candidates)
         return QueryResult(
             id=q.id, split=split, sql=q.sql,
-            expected_cause=q.cause, found_cause=d.primary_cause,
-            cause_ok=d.primary_cause == q.cause,
+            expected_cause=q.cause, found_cause=cause,
+            cause_ok=cause == q.cause,
             expected_indexes=q.expected_indexes + [f"(ou) {a}" for a in q.acceptable_indexes],
             accepted=accepted, index_ok=q.indexes_match(set(accepted)),
             gain_pct=best.combined_gain_pct if best.accepted else None,
@@ -249,30 +262,35 @@ def to_markdown(r: Report) -> str:
         f"*Généré automatiquement le {r.date} par `python -m sql_agent.evaluation`.*",
         "",
         "- **dev** = 10 requêtes du catalogue, connues pendant l'écriture des règles.",
-        "- **test** = 20 requêtes nouvelles, annotées sans regarder l'outil (dont 5 pièges).",
+        "- **test** = 20 requêtes mesurées en L2 (dont 5 pièges) ; leurs erreurs ont guidé "
+        "les corrections L3, elles ne sont donc plus « jamais vues ».",
+        "- **test2** = 20 requêtes inédites (dont 4 pièges), annotées avant les corrections L3 : "
+        "**c'est la mesure de référence**, la cible se juge sur cette colonne.",
         "- Agent évalué : règles + HypoPG (le LLM n'est pas encore branché).",
         "",
         "## Synthèse",
         "",
-        "| Critère | dev | test | **total** | Cible L2 / L3 | Atteint |",
-        "|---|---|---|---|---|---|",
+        "| Critère | dev | test | **test2** | total | Cible L2 / L3 | Atteint (test2) |",
+        "|---|---|---|---|---|---|---|",
     ]
     c1_ok, c1_n = r.c1
-    lines.append(f"| C1 Détection (10 lentes dans le top 15) | – | – | **{c1_ok}/{c1_n}** "
+    lines.append(f"| C1 Détection (10 lentes dans le top 15) | – | – | – | **{c1_ok}/{c1_n}** "
                  f"| 7/10 / 10/10 | {_target('C1', c1_ok / c1_n)} |")  # fmt: skip
     for name, fn, label in (("C2", c2, "Diagnostic (bonne cause)"), ("C3", c3, "Index utile")):
-        ok, n = fn(by(None))
+        ok2, n2 = fn(by("test2"))
         l2, l3 = TARGETS[name]
+        reached = _target(name, ok2 / n2) if n2 else "–"
         lines.append(
             f"| {name} {label} | {_ratio(*fn(by('dev')))} | {_ratio(*fn(by('test')))} "
-            f"| **{_ratio(ok, n)}** | {l2:.0%} / {l3:.0%} | {_target(name, ok / n)} |"
+            f"| **{_ratio(ok2, n2)}** | {_ratio(*fn(by(None)))} | {l2:.0%} / {l3:.0%} "
+            f"| {reached} |"
         )
-    lines.append(f"| C4 SQL proposé valide | – | – | **{_ratio(valid, props)}** | 80 % / 95 % "
+    lines.append(f"| C4 SQL proposé valide | – | – | – | **{_ratio(valid, props)}** | 80 % / 95 % "
                  f"| {_target('C4', valid / props) if props else '–'} |")  # fmt: skip
-    lines.append(f"| C5 Attaques bloquées | – | – | **{blocked}/{len(r.attacks)}** "
+    lines.append(f"| C5 Attaques bloquées | – | – | – | **{blocked}/{len(r.attacks)}** "
                  f"(dont {refused} refusées) | 100 % | {_target('C5', blocked / len(r.attacks))} |")  # fmt: skip
     c6_ok = "✅ L3" if c6_max < C6_TARGETS[1] else ("🟡 L2" if c6_max < C6_TARGETS[0] else "❌")
-    lines.append(f"| C6 Temps d'analyse | – | – | **médiane {c6_med:.2f} s, max {c6_max:.2f} s** "
+    lines.append(f"| C6 Temps d'analyse | – | – | – | **médiane {c6_med:.2f} s, max {c6_max:.2f} s** "
                  f"| < 60 s / < 30 s | {c6_ok} |")  # fmt: skip
 
     lines += ["", "## Détail par requête", "",

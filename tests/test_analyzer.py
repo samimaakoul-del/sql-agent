@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sql_agent.analyzer import AnalysisError, IndexCandidate, analyze
 from sql_agent.analyzer.explain import _TYPED_PARAM, check_is_single_select
 from sql_agent.analyzer.models import TableInfo
-from sql_agent.analyzer.rules import candidates, diagnose, primary_cause
+from sql_agent.analyzer.rules import candidates, confirmed_cause, diagnose, primary_cause
 from sql_agent.api.main import app, get_connection
 from sql_agent.db import connect
 from sql_agent.demo.workload import DEFAULT_URL, load_catalog
@@ -152,6 +152,91 @@ def test_jointure_sur_cle_etrangere_non_indexee() -> None:
     cause, cands = run(plan)
     assert cause == "jointure_inefficace"
     assert set(cands) == {"order_items(order_id)", "orders(customer_id)"}
+
+
+# --- Règles ajoutées en L3 (corrections issues de l'analyse des erreurs L2) ---
+
+
+def test_filtre_puis_tri_le_filtre_prime_et_l_index_couvre_le_tri() -> None:
+    # WHERE customer_id = 99 ORDER BY created_at DESC LIMIT 5 (erreur T07 en L2)
+    plan = {
+        "Node Type": "Limit",
+        "Total Cost": 1.0,
+        "Plans": [
+            {
+                "Node Type": "Sort",
+                "Total Cost": 1.0,
+                "Sort Key": ["created_at DESC"],
+                "Plans": [gather(scan("orders", "(customer_id = 99)"))],
+            }
+        ],
+    }
+    assert run(plan) == ("index_manquant", ["orders(customer_id, created_at)"])
+
+
+def test_filtre_intervalle_puis_tri_pas_de_colonne_de_tri_ajoutee() -> None:
+    plan = {
+        "Node Type": "Limit",
+        "Total Cost": 1.0,
+        "Plans": [
+            {
+                "Node Type": "Sort",
+                "Total Cost": 1.0,
+                "Sort Key": ["created_at DESC"],
+                "Plans": [scan("orders", "(total > 499)")],
+            }
+        ],
+    }
+    assert run(plan) == ("index_manquant", ["orders(total)"])
+
+
+def test_calcul_entre_colonnes_n_est_pas_une_conversion() -> None:
+    # PostgreSQL ajoute « (quantity)::numeric » dans le calcul (erreur T18 en L2)
+    filt = "((unit_price * (quantity)::numeric) > '2400'::numeric)"
+    assert run(gather(scan("order_items", filt))) == (
+        "fonction_sur_colonne",
+        ["order_items((unit_price * quantity))"],
+    )
+
+
+@pytest.mark.parametrize(
+    "filt",
+    [
+        "(date_trunc('month'::text, created_at) = date_trunc('month'::text, now()))",
+        "(EXTRACT(year FROM created_at) = '2025'::numeric)",
+    ],
+)
+def test_fonction_a_plusieurs_arguments(filt: str) -> None:
+    # erreur T09 en L2 : pas d'index sur l'expression possible, il faut réécrire
+    assert run(gather(scan("orders", filt))) == ("fonction_sur_colonne", [])
+
+
+def test_like_prefixe_propose_text_pattern_ops() -> None:
+    # erreur T12 en L2
+    assert run(scan("customers", "(email ~~ 'client12%'::text)")) == (
+        "index_manquant",
+        ["customers(email text_pattern_ops)"],
+    )
+
+
+def test_constantes_ignorees_dans_la_recherche_de_calculs() -> None:
+    filt = "((status = 'high-tech'::text) AND (created_at >= (now() - '7 days'::interval)))"
+    assert run(gather(scan("orders", filt)))[0] == "index_manquant"
+
+
+@pytest.mark.parametrize(
+    ("cause", "accepted", "expected"),
+    [
+        ("index_manquant", False, None),  # rien n'aide : pas de problème confirmé (T03)
+        ("jointure_inefficace", False, None),  # T13
+        ("tri_sans_index", True, "tri_sans_index"),
+        ("fonction_sur_colonne", False, "fonction_sur_colonne"),  # se corrige par réécriture
+        ("joker_en_tete", False, "joker_en_tete"),
+        (None, False, None),
+    ],
+)
+def test_cause_confirmee_par_la_mesure(cause: str | None, accepted: bool, expected: str) -> None:
+    assert confirmed_cause(cause, accepted) == expected
 
 
 # --- Outils ---

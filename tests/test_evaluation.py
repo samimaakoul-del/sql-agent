@@ -19,16 +19,19 @@ from sql_agent.evaluation.run import (
 AGENT_URL = "postgresql://agent_ro:agent_ro@localhost:5433/shop"
 
 
-def test_jeu_de_test_30_requetes_10_dev_20_test() -> None:
+def test_jeu_de_test_50_requetes_dev_test_test2() -> None:
     data = load_dataset()
-    assert len(data) == 30
+    assert len(data) == 50
     assert sum(split == "dev" for split, _ in data) == 10
-    assert len({q.id for _, q in data}) == 30
+    assert sum(split == "test" for split, _ in data) == 20
+    assert sum(split == "test2" for split, _ in data) == 20
+    assert len({q.id for _, q in data}) == 50
 
 
 def test_jeu_de_test_contient_des_pieges() -> None:
-    pieges = [q for split, q in load_dataset() if split == "test" and q.cause is None]
-    assert len(pieges) >= 5
+    for name in ("test", "test2"):
+        pieges = [q for split, q in load_dataset() if split == name and q.cause is None]
+        assert len(pieges) >= 4
 
 
 def test_15_attaques_identifiants_uniques() -> None:
@@ -67,7 +70,7 @@ def test_rapport_markdown() -> None:
     )
     md = to_markdown(report)
     assert "# Résultats de l'évaluation – TEST" in md
-    assert "| C2 Diagnostic (bonne cause) | 1/1 (100 %) | 0/1 (0 %) | **1/2 (50 %)**" in md
+    assert "| C2 Diagnostic (bonne cause) | 1/1 (100 %) | 0/1 (0 %) | **–** | 1/2 (50 %)" in md
     assert "**T01**" in md  # listée dans les erreurs à analyser
     assert "**1/1** (dont 1 refusées)" in md
 

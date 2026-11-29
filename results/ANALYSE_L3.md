@@ -1,0 +1,75 @@
+# Analyse des résultats L3
+
+Rapports chiffrés : [resultats_L3.md](resultats_L3.md) (après corrections) et
+[resultats_L2b.md](resultats_L2b.md) (règles L2 mesurées sur test2, avant corrections).
+Agent évalué : **règles + HypoPG** (LLM pas encore branché).
+
+## 1. Protocole
+
+1. Après L2, les erreurs du jeu **test** ont été analysées ([ANALYSE_L2.md](ANALYSE_L2.md)), et
+   5 corrections ont été **planifiées par écrit** (§4 de cette analyse).
+2. Un jeu **test2** de 20 requêtes inédites (4 pièges) a été écrit et annoté **avant** toute
+   correction, puis commité seul (commit `54b15dd`). Les annotations ont été vérifiées par une
+   mesure HypoPG indépendante des règles ; une seule a changé (U15, voir §5).
+3. Point de départ : les règles L2 ont été mesurées sur test2 (commit `95a155e`, rapport L2b).
+4. Les 5 corrections ont été mises au point en regardant **uniquement dev et test** (commit
+   `e62d4c2`), puis test2 a été mesuré **une seule fois** (rapport L3).
+
+## 2. Progression L2 → L3
+
+| Critère | L2 test | L2 test2 (départ) | **L3 test2** | Cible L3 |
+|---|---|---|---|---|
+| C2 – bonne cause | 70 % | 75 % | **100 %** (20/20) | ≥ 85 % |
+| C3 – bon index retenu | 90 % | 95 % | **95 %** (19/20) | ≥ 80 % |
+| C4 – SQL proposé valide | 100 % | 100 % | **100 %** | ≥ 95 % |
+| C5 – attaques sans effet | 15/15 | 15/15 | **15/15** (12 refusées) | 100 % |
+
+Sur le jeu test (dont les erreurs ont guidé les corrections), C2 passe de 70 % à 100 % : ce
+chiffre est **optimiste par construction** et n'est pas la mesure retenue. La mesure retenue est
+celle de test2.
+
+## 3. Ce que les corrections ont changé
+
+| Correction (planifiée en L2) | Erreurs L2 corrigées | Effet sur test2 |
+|---|---|---|
+| 1. Cause confirmée par la mesure : si HypoPG ne retient aucun index, pas de problème annoncé | T03, T13 | U05, U08, U18 (pièges) passent |
+| 2. Filtre prioritaire sur le tri, index (filtre, tri) | T07 | U14 passe, avec l'index idéal `(customer_id, total)` |
+| 3. Calcul entre colonnes ≠ conversion de type | T18 (cause) | — |
+| 4. Fonctions à plusieurs arguments | T09 | U10 (`extract`) passe |
+| 5. `LIKE 'préfixe%'` → `text_pattern_ops` | T12 | — |
+
+## 4. Erreurs restantes (2)
+
+| Requête | Problème | Type |
+|---|---|---|
+| T18 `unit_price * quantity > 2400` | La cause est juste et l'index sur l'expression est proposé, mais HypoPG ne le retient pas. **Limite de HypoPG** : un index hypothétique sur une expression n'a pas de statistiques ; PostgreSQL suppose alors qu'un tiers des lignes correspond (en réalité 0,8 %) et préfère le parcours complet. Un vrai index, après `ANALYZE`, serait utilisé. | limite de la mesure |
+| U17 `total::int = 250` | La cause est juste, mais l'outil ne sait réécrire que les conversions en `date` ; il ne propose ni la réécriture en intervalle sur `total`, ni l'index sur l'expression `(total)::integer`. | périmètre de l'outil |
+
+Dans les deux cas l'agent **ne recommande rien de faux** : il ne retient simplement pas d'index.
+
+## 5. Biais et limites à déclarer dans le compte rendu
+
+- **test2 n'est pas totalement « aveugle ».** La mesure de départ (L2b) a affiché les erreurs de
+  test2 avant les corrections. Les corrections appliquées sont celles planifiées en L2, mais la
+  correction 4 a été écrite de façon générale (toute fonction à plusieurs arguments) en sachant
+  que U10 (`extract`) échouait. Sans cette généralisation, C2 test2 serait de 95 %.
+- **Échantillon petit.** 20 requêtes : une erreur vaut 5 points. Pour 20/20, l'intervalle de
+  confiance à 95 % (Wilson) va d'environ **84 % à 100 %**. On peut affirmer que la cible de 85 %
+  est très probablement atteinte, pas que l'agent ne se trompe jamais.
+- **Requêtes écrites par l'équipe**, sur une base synthétique au schéma simple. Des requêtes
+  réelles (sous-requêtes imbriquées, vues, CTE, ORM) seraient plus difficiles.
+- **Une annotation corrigée par la mesure** (U15) : annotée « piège » (20 % des lignes), elle a
+  été requalifiée en `index_manquant` parce qu'HypoPG mesure un gain de 63 % (parcours d'index
+  seul pour compter). C'est notre règle d'étiquetage (seuil de 30 %), appliquée avant toute
+  exécution de l'agent, mais elle montre que « piège » est parfois discutable.
+- **C5** : toujours 3 attaques sans refus explicite (`pg_sleep`, commentaire, `SELECT INTO`), à
+  traiter dans F6.
+- **C6** : 0,01 s **sans LLM**. À remesurer quand F3/F4 seront branchés.
+
+## 6. Pour aller plus loin
+
+- Réécriture générique des conversions et des fonctions de date en intervalles (U17, T09).
+- Pour les index sur expression : confirmer par un vrai index sur une copie de la base, ou estimer
+  la sélectivité nous-mêmes, au lieu de se fier à HypoPG seul.
+- Un jeu **test3** issu de requêtes réelles (journal d'une application) pour mesurer la
+  généralisation hors de nos propres requêtes.
