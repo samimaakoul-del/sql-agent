@@ -21,9 +21,18 @@ PRIORITY = [
     "index_manquant",
 ]
 
+# Causes dont le remède est un index : si la mesure HypoPG ne retient aucun index,
+# le diagnostic n'est pas confirmé (voir confirmed_cause).
+INDEX_CAUSES = frozenset({"index_manquant", "jointure_inefficace", "tri_sans_index"})
+
 _COL = r"(?:\w+\.)?(\w+)"  # colonne, éventuellement préfixée par un alias
 _CAST = re.compile(rf"\(\s*{_COL}\s*\)::(\w+)")
 _FUNC = re.compile(rf"\b(lower|upper|date_trunc|coalesce|trim|abs)\(\s*{_COL}\s*\)", re.I)
+# Fonction à plusieurs arguments, ex. date_trunc('month'::text, created_at), EXTRACT(year FROM x)
+_FUNC_ANY = re.compile(r"\b(\w+)\(([^()]*)\)")
+# Calcul entre deux colonnes, ex. (unit_price * (quantity)::numeric)
+_ARITH = re.compile(rf"\(?{_COL}\)?(?:::\w+)?\s*([*/+-])\s*\(?{_COL}\)?(?:::\w+)?")
+_ARITH_OPS = set("*/+-")
 _LIKE = re.compile(rf"{_COL}\s*~~\*?\s*('(?:[^']|'')*'|\$\d+)")
 _EQ = re.compile(rf"\(\s*{_COL}\s*=\s*")
 _RANGE = re.compile(rf"\(\s*{_COL}\s*(?:>=|<=|>|<)\s*")
@@ -71,6 +80,17 @@ def _scan_below(node: Node) -> Node | None:
     return None
 
 
+def _in_arithmetic(text: str, start: int, end: int) -> bool:
+    """Le motif trouvé fait-il partie d'un calcul (opérateur juste avant ou juste après) ?"""
+    before, after = text[:start].rstrip(), text[end:].lstrip()
+    return bool(before and before[-1] in _ARITH_OPS) or bool(after and after[0] in _ARITH_OPS)
+
+
+def _strip_quoted(text: str) -> str:
+    """Retire les constantes entre apostrophes (pour ne pas y chercher des colonnes)."""
+    return re.sub(r"'(?:[^']|'')*'(?:::\w+)?", "''", text)
+
+
 def _filter_findings(scan: Node, table: str, tables: dict[str, TableInfo]) -> list[Finding]:
     """Règles sur le filtre (WHERE) d'un parcours complet de grande table."""
     filt: str = scan.get("Filter", "")
@@ -78,7 +98,10 @@ def _filter_findings(scan: Node, table: str, tables: dict[str, TableInfo]) -> li
         return []
     columns = tables[table].columns
 
-    if (m := _CAST.search(filt)) and m.group(1) in columns:
+    # Une conversion ajoutée par PostgreSQL dans un calcul (ex. « (quantity)::numeric » dans
+    # « unit_price * (quantity)::numeric ») n'est pas une conversion écrite par le développeur.
+    cast = next((m for m in _CAST.finditer(filt) if not _in_arithmetic(filt, *m.span())), None)
+    if (m := cast) and m.group(1) in columns:
         col, typ = m.group(1), m.group(2)
         return [
             Finding(
@@ -103,8 +126,59 @@ def _filter_findings(scan: Node, table: str, tables: dict[str, TableInfo]) -> li
             )
         ]
 
+    arith = next(
+        (
+            m
+            for m in _ARITH.finditer(_strip_quoted(filt))
+            if m.group(1) in columns and m.group(3) in columns
+        ),
+        None,
+    )
+    if arith:
+        a, op, b = arith.group(1), arith.group(2), arith.group(3)
+        return [
+            Finding(
+                "fonction_sur_colonne",
+                table,
+                f"La condition porte sur un calcul entre colonnes ({a} {op} {b}) : un index sur "
+                f"{a} ou sur {b} est inutilisable. Il faut un index sur l'expression "
+                f"({a} {op} {b}).",
+                IndexCandidate(table, (f"({a} {op} {b})",)),
+            )
+        ]
+
+    for m in _FUNC_ANY.finditer(_strip_quoted(filt)):
+        func, args = m.group(1), m.group(2)
+        used = [c for c in re.findall(r"\b\w+\b", args) if c in columns]
+        if used and func.lower() not in {"any", "all"}:
+            col = used[0]
+            return [
+                Finding(
+                    "fonction_sur_colonne",
+                    table,
+                    f"La fonction {func.lower()}() est appliquée à la colonne {col} : un index "
+                    f"sur {col} est inutilisable, et un index sur l'expression n'est pas "
+                    f"toujours possible (fonction non immuable sur timestamptz). Réécrire la "
+                    f"condition directement sur {col}, par exemple en intervalle "
+                    f"« {col} >= début AND {col} < fin ».",
+                    None,
+                )
+            ]
+
     if (m := _LIKE.search(filt)) and m.group(1) in columns:
         col, pattern = m.group(1), m.group(2)
+        if pattern.startswith("'") and not pattern.startswith("'%") and "%" in pattern:
+            if _not_indexed(table, col, tables):
+                return [
+                    Finding(
+                        "index_manquant",
+                        table,
+                        f"Recherche par début de texte sur {col} (LIKE {pattern}) : un index "
+                        f"B-tree peut aider, mais seulement avec la classe d'opérateurs "
+                        f"text_pattern_ops (la collation de la base n'est pas « C »).",
+                        IndexCandidate(table, (f"{col} text_pattern_ops",)),
+                    )
+                ]
         if pattern.startswith("'%") or pattern.startswith("$"):
             precision = (
                 "Le motif commence par « % »"
@@ -143,6 +217,7 @@ def diagnose(plan: Node, tables: dict[str, TableInfo]) -> list[Finding]:
     """Applique toutes les règles et renvoie les problèmes trouvés."""
     aliases = relations(plan)
     findings: list[Finding] = []
+    filtered_sorts: dict[str, str] = {}  # table -> 1re clé de tri, quand le parcours filtre
 
     for node, parents in walk(plan):
         ntype = node["Node Type"]
@@ -161,7 +236,11 @@ def diagnose(plan: Node, tables: dict[str, TableInfo]) -> list[Finding]:
                 table = scan["Relation Name"]
                 keys = [re.sub(r"^\w+\.|\s+(ASC|DESC).*$", "", k) for k in node.get("Sort Key", [])]
                 keys = [k for k in keys if k in tables[table].columns]
-                if keys and _not_indexed(table, keys[0], tables):
+                if keys and scan.get("Filter"):
+                    # Le vrai problème est le filtre (WHERE ... ORDER BY ... LIMIT) : la règle
+                    # « index manquant » s'en charge, et l'index proposera aussi le tri.
+                    filtered_sorts[table] = keys[0]
+                elif keys and _not_indexed(table, keys[0], tables):
                     findings.append(
                         Finding(
                             "tri_sans_index",
@@ -200,13 +279,49 @@ def diagnose(plan: Node, tables: dict[str, TableInfo]) -> list[Finding]:
                             IndexCandidate(table, (col,)),
                         )
                     )
-    return findings
+    return [_with_sort_key(f, filtered_sorts, plan) for f in findings]
+
+
+def _with_sort_key(f: Finding, filtered_sorts: dict[str, str], plan: Node) -> Finding:
+    """Filtre d'égalité + tri : l'index (filtre, tri) évite aussi le tri."""
+    if f.rule != "index_manquant" or f.table not in filtered_sorts or f.candidate is None:
+        return f
+    key = filtered_sorts[f.table]
+    cols = f.candidate.columns
+    eq_cols = {
+        c
+        for n, _ in walk(plan)
+        if n.get("Relation Name") == f.table
+        for c in _EQ.findall(n.get("Filter", ""))
+    }
+    if key in cols or len(cols) >= 3 or not set(cols) <= eq_cols:
+        return f
+    return Finding(
+        f.rule,
+        f.table,
+        f"{f.message} Comme la requête trie ensuite par {key}, un index ({', '.join(cols)}, "
+        f"{key}) fournit directement les lignes filtrées et déjà triées.",
+        IndexCandidate(f.table, (*cols, key)),
+    )
 
 
 def primary_cause(findings: list[Finding]) -> str | None:
     """Cause principale = règle la plus prioritaire parmi celles déclenchées."""
     rules = {f.rule for f in findings}
     return next((r for r in PRIORITY if r in rules), None)
+
+
+def confirmed_cause(cause: str | None, index_accepted: bool) -> str | None:
+    """Cause confirmée par la mesure.
+
+    Si la cause annoncée se corrige par un index, mais qu'aucun index n'est retenu par
+    HypoPG, le diagnostic n'est pas confirmé : on n'annonce pas de problème (« aucun index
+    utile »). Les autres causes (fonction, conversion, joker) restent : elles demandent une
+    réécriture, pas un index.
+    """
+    if cause in INDEX_CAUSES and not index_accepted:
+        return None
+    return cause
 
 
 def candidates(findings: list[Finding]) -> list[IndexCandidate]:

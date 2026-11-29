@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 
 from sql_agent.analyzer import AnalysisError, analyze
 from sql_agent.analyzer.explain import table_info
-from sql_agent.analyzer.rules import relations
+from sql_agent.analyzer.rules import confirmed_cause, relations
 from sql_agent.collector import fetch_slow_queries
 from sql_agent.db import connect
 from sql_agent.demo.workload import CatalogQuery, load_catalog, run_workload
@@ -120,12 +120,13 @@ def evaluate_query(
         seconds = time.perf_counter() - start
         best = max(results, key=lambda r: r.combined_gain_pct or 0)
         accepted = [str(c) for c in best.accepted]
+        cause = confirmed_cause(d.primary_cause, bool(best.accepted))
         tables = table_info(conn, set(relations(d.plan).values()))
         valid = sum(_proposal_is_valid(conn, c.ddl(), tables) for c in d.candidates)
         return QueryResult(
             id=q.id, split=split, sql=q.sql,
-            expected_cause=q.cause, found_cause=d.primary_cause,
-            cause_ok=d.primary_cause == q.cause,
+            expected_cause=q.cause, found_cause=cause,
+            cause_ok=cause == q.cause,
             expected_indexes=q.expected_indexes + [f"(ou) {a}" for a in q.acceptable_indexes],
             accepted=accepted, index_ok=q.indexes_match(set(accepted)),
             gain_pct=best.combined_gain_pct if best.accepted else None,
