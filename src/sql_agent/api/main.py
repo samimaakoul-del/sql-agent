@@ -9,7 +9,8 @@ from dataclasses import asdict
 from typing import Annotated, Any
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from sql_agent import __version__
@@ -19,6 +20,7 @@ from sql_agent.analyzer.rules import confirmed_cause, relations
 from sql_agent.collector import fetch_slow_queries
 from sql_agent.collector.slow_queries import OrderBy
 from sql_agent.db import connect
+from sql_agent.health import check_database, check_llm
 from sql_agent.validator import InvalidIndexError, ValidationResult, evaluate, parse_index_ddl
 
 app = FastAPI(
@@ -56,10 +58,65 @@ class SlowQueryOut(BaseModel):
     share_pct: float
 
 
+@app.exception_handler(psycopg.errors.QueryCanceled)
+def _timeout(request: Request, exc: psycopg.errors.QueryCanceled) -> JSONResponse:
+    """Délai de 30 s dépassé (statement_timeout) : on abandonne proprement."""
+    return JSONResponse(
+        status_code=504,
+        content={
+            "detail": "La base n'a pas répondu dans le délai de 30 s : opération abandonnée, "
+            "rien n'a été modifié. Réessayez plus tard ou simplifiez la requête."
+        },
+    )
+
+
+@app.exception_handler(psycopg.OperationalError)
+def _db_lost(request: Request, exc: psycopg.OperationalError) -> JSONResponse:
+    """Connexion perdue en cours de route (base arrêtée, réseau coupé)."""
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "Connexion à la base perdue pendant l'opération. "
+            "Vérifiez que le service « db » est démarré, puis réessayez."
+        },
+    )
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     """Vérifie que l'API répond (utilisé par Docker et la CI)."""
     return {"status": "ok", "version": __version__}
+
+
+class ComponentOut(BaseModel):
+    ok: bool
+    detail: str
+
+
+class StatusOut(BaseModel):
+    mode: str  # « complet », « dégradé » ou « indisponible »
+    version: str
+    database: ComponentOut
+    llm: ComponentOut
+
+
+@app.get("/status", response_model=StatusOut)
+def status() -> StatusOut:
+    """État de chaque composant, pour savoir ce qui marche encore (scénarios dégradés).
+
+    Répond toujours 200 : c'est l'API qui décrit la panne, elle n'est pas elle-même en panne.
+    - base KO -> « indisponible » : rien ne peut être analysé ;
+    - LLM KO  -> « dégradé » : règles + HypoPG fonctionnent, sans explication par le LLM.
+    """
+    db = check_database()
+    llm = check_llm()
+    mode = "indisponible" if not db.ok else ("complet" if llm.ok else "dégradé")
+    return StatusOut(
+        mode=mode,
+        version=__version__,
+        database=ComponentOut(**asdict(db)),
+        llm=ComponentOut(**asdict(llm)),
+    )
 
 
 @app.get("/slow-queries", response_model=list[SlowQueryOut])

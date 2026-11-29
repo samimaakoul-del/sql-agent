@@ -23,6 +23,29 @@ except httpx.HTTPError:
 
 st.sidebar.success(f"API connectée – v{health['version']}")
 
+# --- État des composants (scénarios dégradés) ---
+try:
+    status = httpx.get(f"{API_URL}/status", timeout=15).json()
+except httpx.HTTPError:
+    status = None
+
+if status:
+    st.sidebar.markdown("**État des composants**")
+    for label, key in (("Base de données", "database"), ("LLM (Ollama)", "llm")):
+        comp = status[key]
+        (st.sidebar.success if comp["ok"] else st.sidebar.warning)(f"{label} : {comp['detail']}")
+    if status["mode"] == "indisponible":
+        st.error(
+            "La base de données est injoignable : aucune analyse n'est possible pour le moment. "
+            "Vérifiez que le service « db » est démarré (`docker compose up -d db`)."
+        )
+        st.stop()
+    if status["mode"] == "dégradé":
+        st.info(
+            "Mode dégradé : le LLM est indisponible. Le diagnostic par règles et la validation "
+            "des index avec HypoPG fonctionnent ; seule l'explication en langage naturel manque."
+        )
+
 # --- F1 : requêtes les plus coûteuses ---
 st.header("Requêtes les plus coûteuses")
 
