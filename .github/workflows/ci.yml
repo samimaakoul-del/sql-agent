@@ -61,12 +61,9 @@ jobs:
 
       - name: Tests (aucun test ignoré autorisé)
         run: |
+          set -o pipefail
           pytest -rs | tee pytest.log
           if grep -q "skipped" pytest.log; then
             echo "Des tests ont été ignorés : la base n'était pas prête."
             exit 1
           fi
-- name: Tests (aucun test ignoré autorisé)
-        run: |
-          set -o pipefail
-          pytest -rs | tee pytest.log
