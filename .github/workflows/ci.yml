@@ -1,0 +1,66 @@
+```yaml
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  qualite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: |
+          pip install -r requirements-dev.txt
+          pip install -e .
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Formatage (ruff format)
+        run: ruff format --check .
+
+      - name: Typage (mypy)
+        run: mypy src
+```
+
+**Ce que ça veut dire :**
+
+| Ligne | Rôle |
+|---|---|
+| `on: push / pull_request` | la CI se lance à chaque push et à chaque PR |
+| `jobs: qualite:` | un « job » = une suite d'étapes sur une machine ; on l'appelle `qualite` |
+| `runs-on: ubuntu-latest` | GitHub prête une machine Linux neuve à chaque fois |
+| `actions/checkout@v4` | récupère le code du dépôt sur cette machine |
+| `actions/setup-python@v5` | installe Python 3.11 ; `cache: pip` garde les paquets pour aller plus vite |
+| `pip install ...` | installe les mêmes versions que sur nos PC (`requirements-dev.txt`) |
+| `ruff check` | cherche les erreurs de style et les bogues simples (imports inutiles…) |
+| `ruff format --check` | vérifie que le code est formaté, sans rien modifier |
+| `mypy src` | vérifie les types (mode strict, réglé dans `pyproject.toml`) |
+
+```yaml
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: |
+          pip install -r requirements-dev.txt
+          pip install -e .
+
+      - name: Tests
+        run: pytest -rs
+```
