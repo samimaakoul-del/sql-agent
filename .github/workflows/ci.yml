@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  qualite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: |
+          pip install -r requirements-dev.txt
+          pip install -e .
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Formatage (ruff format)
+        run: ruff format --check .
+
+      - name: Typage (mypy)
+        run: mypy src
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: |
+          pip install -r requirements-dev.txt
+          pip install -e .
+
+      - name: Démarrer la base de démo (PostgreSQL + HypoPG)
+        run: docker compose up -d --build db
+
+      - name: Attendre la fin du chargement des données
+        run: |
+          for i in $(seq 1 60); do
+            if docker compose exec -T db pg_isready -h 127.0.0.1 -U admin -d shop; then exit 0; fi
+            sleep 5
+          done
+          docker compose logs db
+          exit 1
+
+      - name: Générer le trafic (requêtes lentes)
+        run: docker compose run --rm workload
+
+      - name: Tests (aucun test ignoré autorisé)
+        run: |
+          set -o pipefail
+          pytest -rs | tee pytest.log
+          if grep -q "skipped" pytest.log; then
+            echo "Des tests ont été ignorés : la base n'était pas prête."
+            exit 1
+          fi

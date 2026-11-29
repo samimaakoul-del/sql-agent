@@ -1,5 +1,7 @@
 # SQL Agent – agent d'optimisation PostgreSQL
 
+[![CI](https://github.com/samimaakoul-del/sql-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/samimaakoul-del/sql-agent/actions/workflows/ci.yml)
+
 Projet n°11 – un agent qui aide les développeurs et les DBA à **repérer, expliquer et corriger les requêtes SQL lentes, sans risquer d'abîmer la base de production**.
 
 > 🚧 En construction – semaine 1 (squelette). Voir [la fiche de cadrage](docs/FICHE_CADRAGE.md) et [la feuille de route](docs/FEUILLE_DE_ROUTE.md).
