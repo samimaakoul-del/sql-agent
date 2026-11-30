@@ -69,6 +69,8 @@ services:
       - "host.docker.internal:host-gateway"   # accès à l'Ollama du PC (option B), aussi sous Linux
     ports:
       - "${API_PORT:-8000}:8000"
+volumes:
+      - audit:/app/logs   # journal d'audit (F6), conservé entre deux redémarrages
     depends_on:
       db:
         condition: service_healthy
@@ -127,3 +129,4 @@ services:
 volumes:
   pgdata:
   ollama:
+  audit:
