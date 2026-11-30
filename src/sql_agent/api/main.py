@@ -20,9 +20,9 @@ from sql_agent.analyzer.rules import confirmed_cause, relations
 from sql_agent.collector import fetch_slow_queries
 from sql_agent.collector.slow_queries import OrderBy
 from sql_agent.db import connect
+from sql_agent.guardrails import GuardrailError, check_query, log_event, read_events
 from sql_agent.health import check_database, check_llm
 from sql_agent.validator import InvalidIndexError, ValidationResult, evaluate, parse_index_ddl
-from sql_agent.guardrails import GuardrailError, check_query, log_event, read_events
 
 app = FastAPI(
     title="SQL Agent",
@@ -167,9 +167,6 @@ class DiagnosisOut(BaseModel):
     plan: dict[str, Any]
 
 
-@app.post("/analyze", response_model=DiagnosisOut)
-
-
 def _guard(action: str, sql: str) -> str:
     """F6 - Filtre la requête avant tout contact avec la base, et journalise le refus."""
     try:
@@ -179,19 +176,20 @@ def _guard(action: str, sql: str) -> str:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@app.post("/analyze", response_model=DiagnosisOut)
 def analyze_query(body: AnalyzeIn, conn: Connection) -> DiagnosisOut:
-            sql = _guard("analyse", body.sql)
+    """F2 – Lit le plan EXPLAIN (sans exécuter la requête) et diagnostique le problème.
+
+    Accepte une requête avec ses valeurs, ou normalisée ($1, $2…) depuis /slow-queries.
+    Les index renvoyés sont des **propositions** : rien n'est créé.
+    """
+    sql = _guard("analyse", body.sql)
     try:
         d = analyze(conn, sql)
     except AnalysisError as exc:
         log_event("analyse", sql, "refusée", str(exc))
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     log_event("analyse", sql, "acceptée", f"cause : {d.primary_cause or 'aucune'}")
-    return DiagnosisOut(
-    try:
-        d = analyze(conn, body.sql)
-    except AnalysisError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return DiagnosisOut(
         query=d.query,
         analyzed_query=d.analyzed_query,
@@ -307,7 +305,7 @@ def validate_indexes(body: ValidateIn, conn: Connection) -> ValidateOut:
     Compare le coût estimé avant / après ; un index n'est retenu que si le gain
     atteint 30 %. Si la requête peut être réécrite, la version réécrite est testée aussi.
     """
-     sql = _guard("validation", body.sql)
+    sql = _guard("validation", body.sql)
     try:
         d = analyze(conn, sql)
         rejected: list[RejectedIndexOut] = []
@@ -323,7 +321,7 @@ def validate_indexes(body: ValidateIn, conn: Connection) -> ValidateOut:
                     rejected.append(RejectedIndexOut(ddl=ddl, reason=str(exc)))
         original = evaluate(conn, d.analyzed_query, candidates)
         rewritten = evaluate(conn, d.rewritten_query, candidates) if d.rewritten_query else None
-      except AnalysisError as exc:
+    except AnalysisError as exc:
         log_event("validation", sql, "refusée", str(exc))
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     for r in rejected:
@@ -338,6 +336,7 @@ def validate_indexes(body: ValidateIn, conn: Connection) -> ValidateOut:
         rejected_indexes=rejected,
         recommendation=recommendation,
     )
+
 
 class AuditEventOut(BaseModel):
     date: str
