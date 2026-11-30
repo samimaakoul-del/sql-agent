@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
+from sql_agent.api.main import app, get_connection
 from sql_agent.config import settings
 from sql_agent.evaluation.run import load_dataset
 from sql_agent.guardrails import GuardrailError, check_query, log_event, read_events
@@ -91,3 +93,24 @@ def test_journal_plus_recent_en_premier(journal: Path) -> None:
         log_event("analyse", f"SELECT {i}", "acceptée")
     events = read_events(limit=2)
     assert [e["sql"] for e in events] == ["SELECT 4", "SELECT 3"]
+
+
+# --- Routes de l'API (sans base : le filtre refuse avant tout accès) ---
+
+
+def test_route_refus_journalise(journal: Path) -> None:
+    app.dependency_overrides[get_connection] = lambda: None  # jamais utilisée
+    try:
+        resp = TestClient(app).post("/analyze", json={"sql": "SELECT pg_sleep(60)"})
+    finally:
+        app.dependency_overrides.clear()
+    assert resp.status_code == 422
+    assert "pg_sleep" in resp.json()["detail"]
+    assert read_events()[0]["decision"] == "refusée"
+
+
+def test_route_audit(journal: Path) -> None:
+    log_event("analyse", "SELECT 1", "acceptée")
+    resp = TestClient(app).get("/audit", params={"limit": 10})
+    assert resp.status_code == 200
+    assert resp.json()[0]["sql"] == "SELECT 1"
