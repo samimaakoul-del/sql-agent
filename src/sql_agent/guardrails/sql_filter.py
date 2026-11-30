@@ -63,4 +63,3 @@ def check_query(sql: str) -> str:
     if _SELECT_INTO.search(code):
         raise GuardrailError("SELECT ... INTO est interdit : il crée une nouvelle table.")
     return cleaned
-```

@@ -15,6 +15,7 @@ htmlcov/
 
 # Journal d'audit (F6), propre à chaque machine
 logs/
+
 # Secrets / config locale
 .env
 

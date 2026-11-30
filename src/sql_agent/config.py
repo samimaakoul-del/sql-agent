@@ -13,8 +13,9 @@ class Settings(BaseSettings):
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5-coder:3b"
 
- # Journal d'audit (F6) : une ligne JSON par action de l'agent
+    # Journal d'audit (F6) : une ligne JSON par action de l'agent
     audit_log: str = "logs/audit.jsonl"
+
     # Nombre de requêtes lentes renvoyées par défaut (F1)
     top_n: int = 10
 
