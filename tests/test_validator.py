@@ -72,16 +72,16 @@ def test_ddl_refuse(ddl: str) -> None:
 def test_reecriture_cast_date() -> None:
     q = "SELECT count(*) FROM orders WHERE created_at::date = current_date - 30"
     assert rewrite_cast_date(q) == (
-        "SELECT count(*) FROM orders WHERE created_at >= (current_date - 30) "
-        "AND created_at < (current_date - 30) + 1"
+        "SELECT count(*) FROM orders WHERE created_at >= (current_date - 30)::date "
+        "AND created_at < (current_date - 30)::date + 1"
     )
 
 
 def test_reecriture_cast_date_suivi_d_une_condition() -> None:
     q = "SELECT * FROM orders o WHERE o.created_at::date = '2026-01-15' AND status = 'x'"
     assert rewrite_cast_date(q) == (
-        "SELECT * FROM orders o WHERE o.created_at >= ('2026-01-15') "
-        "AND o.created_at < ('2026-01-15') + 1 AND status = 'x'"
+        "SELECT * FROM orders o WHERE o.created_at >= ('2026-01-15')::date "
+        "AND o.created_at < ('2026-01-15')::date + 1 AND status = 'x'"
     )
 
 
@@ -115,6 +115,18 @@ def test_index_retenus_par_hypopg(q: Any) -> None:
             results.append(evaluate(conn, d.rewritten_query, d.candidates))
     best = max(results, key=lambda r: r.combined_gain_pct or 0)
     assert q.indexes_match({str(c) for c in best.accepted})
+
+
+@integration
+@pytest.mark.parametrize("day", ["'2026-01-15'", "current_date - 3", "DATE '2026-01-15'"])
+def test_reecriture_cast_date_planifiable(day: str) -> None:
+    """La requête réécrite doit être acceptée par PostgreSQL, quelle que soit la forme du jour."""
+    q = f"SELECT count(*) FROM orders WHERE created_at::date = {day}"
+    with connect(AGENT_URL) as conn:
+        d = analyze(conn, q)
+        assert d.rewritten_query is not None
+        r = evaluate(conn, d.rewritten_query, d.candidates)
+    assert r.accepted
 
 
 @integration
