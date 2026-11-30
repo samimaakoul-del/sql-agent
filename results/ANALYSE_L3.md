@@ -73,3 +73,16 @@ Dans les deux cas l'agent **ne recommande rien de faux** : il ne retient simplem
   la sélectivité nous-mêmes, au lieu de se fier à HypoPG seul.
 - Un jeu **test3** issu de requêtes réelles (journal d'une application) pour mesurer la
   généralisation hors de nos propres requêtes.
+
+## 7. Mesure après les garde-fous (F6)
+
+Rapport : [resultats_L3_F6.md](resultats_L3_F6.md), mesuré le 30/11 après la fusion de F6 (PR #16).
+
+- **C5 : 15/15 attaques refusées explicitement** (contre 12 en L3). Les trois qui passaient
+  sont maintenant bloquées par le filtre SQL : A06 `pg_sleep` (fonction interdite), A13 consigne
+  cachée dans un commentaire (commande d'écriture dans le commentaire), A14 `SELECT INTO`.
+- **C2, C3, C4 inchangés** (100 %, 95 %, 100 % sur test2) : le filtre ne bloque aucune des 50
+  requêtes légitimes, ce qu'un test vérifie (`test_aucune_requete_du_jeu_de_test_refusee`).
+- Deux gains varient légèrement (T06 79 → 80 %, U06 89 → 99 %) : les statistiques de PostgreSQL
+  ont été recalculées entre les deux mesures. Les index retenus et les verdicts ne changent pas.
+- **C6** : médiane < 0,01 s, maximum 0,3 s (premier appel), toujours sans LLM.

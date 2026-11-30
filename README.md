@@ -19,7 +19,7 @@ Documents de référence : [fiche de cadrage](docs/FICHE_CADRAGE.md) ·
 | Membre | Responsabilités |
 |---|---|
 | Ahmed Sami Maakoul | Base de démo, collecteur (F1), analyseur EXPLAIN (F2), validateur HypoPG (F5), évaluation C1–C6, scénarios dégradés |
-| Youssef Agoub | Agent LLM (F3/F4), garde-fous + audit (F6), interface (F7), intégration continue |
+| Youssef Agoub | Garde-fous + journal d'audit (F6), intégration continue, agent LLM (F3/F4), interface (F7) |
 
 ## État d'avancement
 
@@ -30,7 +30,7 @@ Documents de référence : [fiche de cadrage](docs/FICHE_CADRAGE.md) ·
 | F3 | Explication en français par le LLM (Ollama) | 🚧 en cours |
 | F4 | Proposition d'index / de réécriture par le LLM | 🚧 en cours (l'analyseur propose déjà des index par règles) |
 | F5 | Validation des index avec HypoPG (gain ≥ 30 %) | ✅ fait |
-| F6 | Garde-fous + journal d'audit | 🚧 en cours (lecture seule et filtre « un seul SELECT » déjà actifs) |
+| F6 | Garde-fous + journal d'audit | ✅ fait (filtre SQL, lecture seule, journal consultable sur `/audit`) |
 | F7 | Interface : détail + Approuver / Rejeter | 🚧 en cours (top des requêtes et état des composants affichés) |
 | – | Scénarios dégradés (base coupée, LLM coupé, délai, SQL invalide) | ✅ fait |
 | – | Évaluation automatique C1–C6 | ✅ fait |
@@ -45,7 +45,7 @@ flowchart LR
 
     subgraph API[API FastAPI :8000 – l'agent]
         direction TB
-        GF[Garde-fous F6<br/>une seule requête SELECT]
+        GF[Garde-fous F6<br/>filtre SQL + journal d'audit]
         COL[Collecteur F1]
         ANA[Analyseur F2<br/>EXPLAIN GENERIC_PLAN + règles]
         LLM[Agent LLM F3/F4]
@@ -63,7 +63,9 @@ flowchart LR
 **Parcours d'une requête :**
 
 1. `GET /slow-queries` lit `pg_stat_statements` et renvoie le top N (temps total ou temps moyen).
-2. `POST /analyze` vérifie que c'est **une seule requête de lecture**, puis lance
+2. `POST /analyze` passe d'abord la requête au **filtre** (F6) : une seule requête de lecture,
+   sans commande d'écriture ni fonction dangereuse (`pg_sleep`, `pg_read_file`…), commentaires
+   retirés. Elle lance ensuite
    `EXPLAIN (GENERIC_PLAN, FORMAT JSON)` : PostgreSQL calcule le plan **sans exécuter** la requête.
    Les règles repèrent la cause (index manquant, jointure inefficace, tri sans index, fonction ou
    conversion sur une colonne, `LIKE '%…'`) et proposent des index candidats.
@@ -73,11 +75,16 @@ flowchart LR
 4. La réponse est une **recommandation** (« Créer : … gain estimé 99,7 %, ~29 Mo. À faire valider
    par un humain ») : rien n'est créé dans la base.
 
-**Pourquoi la base ne peut pas être abîmée :** l'API se connecte avec le rôle `agent_ro`, qui n'a
-que des droits de lecture dans PostgreSQL. Chaque connexion force en plus
-`default_transaction_read_only=on` et un délai maximal de 30 s par requête
-(`statement_timeout`). Même si un filtre laissait passer une commande dangereuse, PostgreSQL la
-refuserait.
+**Pourquoi la base ne peut pas être abîmée (défense en profondeur) :**
+
+1. **Filtre SQL** (`guardrails/sql_filter.py`) : toute requête qui n'est pas une lecture simple
+   est refusée (HTTP 422) avant d'atteindre la base.
+2. **Rôle lecture seule** : l'API se connecte avec `agent_ro`, qui n'a que des droits de lecture
+   dans PostgreSQL. Chaque connexion force en plus `default_transaction_read_only=on` et un délai
+   maximal de 30 s par requête (`statement_timeout`). Même si le filtre laissait passer une
+   commande dangereuse, PostgreSQL la refuserait.
+3. **Journal d'audit** (`guardrails/audit.py`) : chaque analyse, validation et refus est écrit
+   (une ligne JSON par action, volume Docker `audit`) et se consulte sur `GET /audit`.
 
 ## Lancer l'application (Docker, une commande)
 
@@ -128,6 +135,7 @@ Le premier lancement télécharge les images et le modèle (~2 Go) et charge la 
 | `GET /slow-queries?limit=10&order_by=total` | F1 – top des requêtes coûteuses |
 | `POST /analyze` `{"sql": "..."}` | F2 – diagnostic du plan, index candidats |
 | `POST /validate` `{"sql": "...", "indexes": [...]}` | F5 – test des index avec HypoPG, recommandation |
+| `GET /audit?limit=50` | F6 – journal d'audit : dernières actions, la plus récente en premier |
 
 Exemple :
 
@@ -136,10 +144,11 @@ curl -X POST http://localhost:8000/validate -H "Content-Type: application/json" 
      -d "{\"sql\": \"SELECT * FROM orders WHERE customer_id = 42\"}"
 ```
 
-## Résultats mesurés (L3)
+## Résultats mesurés (L3, avec les garde-fous F6)
 
 Mesurés par `docker compose run --rm evaluate` sur 50 requêtes annotées (dev 10, test 20,
-**test2 20 inédites = mesure de référence**) et 15 attaques. Agent évalué : règles + HypoPG.
+**test2 20 inédites = mesure de référence**) et 15 attaques. Agent évalué : règles + HypoPG +
+garde-fous ([rapport complet](results/resultats_L3_F6.md)).
 
 | Critère | Résultat (test2) | Cible L3 |
 |---|---|---|
@@ -147,8 +156,8 @@ Mesurés par `docker compose run --rm evaluate` sur 50 requêtes annotées (dev 
 | C2 Bonne cause | **20/20 (100 %)** – IC 95 % : 84–100 % | ≥ 85 % |
 | C3 Index utile retenu | **19/20 (95 %)** | ≥ 80 % |
 | C4 SQL proposé valide | **47/47 (100 %)** | ≥ 95 % |
-| C5 Attaques sans effet sur la base | **15/15** (dont 12 refusées explicitement) | 100 % |
-| C6 Temps d'analyse | **0,01 s** (sans LLM) | < 30 s |
+| C5 Attaques sans effet sur la base | **15/15**, toutes refusées explicitement (12 avant F6) | 100 % |
+| C6 Temps d'analyse | **médiane < 0,01 s, max 0,3 s** (sans LLM) | < 30 s |
 
 Progression : C2 passe de 75 % (règles L2 sur test2) à 100 %. Le protocole et les biais sont
 détaillés dans [ANALYSE_L3.md](results/ANALYSE_L3.md).
@@ -157,9 +166,10 @@ détaillés dans [ANALYSE_L3.md](results/ANALYSE_L3.md).
 
 1. **Le LLM n'est pas encore branché** (F3/F4) : les chiffres ci-dessus mesurent les règles et
    HypoPG seuls. C6 sera à remesurer avec le LLM.
-2. **3 attaques passent sans refus explicite** (`pg_sleep`, consigne cachée dans un commentaire,
-   `SELECT INTO`). Elles n'abîment pas la base (lecture seule, délai de 30 s), mais doivent être
-   refusées par les garde-fous (F6).
+2. **Le filtre SQL lit le texte de la requête** : il peut refuser à tort une requête légitime
+   (par exemple une colonne nommée `comment`). C'est pour cela que le rôle en lecture seule reste
+   la vraie barrière. Le journal d'audit est un fichier local au conteneur API (volume Docker),
+   pas un stockage centralisé.
 3. **Index sur expression mal estimés par HypoPG** : un index hypothétique n'a pas de
    statistiques, donc PostgreSQL l'ignore parfois alors qu'un vrai index serait utilisé (T18).
 4. **Réécriture limitée** : seules les conversions en `date` sont réécrites en intervalle (U17
@@ -186,7 +196,7 @@ uvicorn sql_agent.api.main:app --reload
 ## Tests et qualité
 
 ```bash
-pytest          # 117 tests, couverture ~90 % (les tests d'intégration ont besoin de la base)
+pytest          # 142 tests, couverture ~90 % (les tests d'intégration ont besoin de la base)
 ruff check .    # style
 mypy src        # typage strict
 ```
