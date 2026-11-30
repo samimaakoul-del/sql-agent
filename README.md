@@ -2,13 +2,82 @@
 
 [![CI](https://github.com/samimaakoul-del/sql-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/samimaakoul-del/sql-agent/actions/workflows/ci.yml)
 
-Projet n°11 – un agent qui aide les développeurs et les DBA à **repérer, expliquer et corriger les requêtes SQL lentes, sans risquer d'abîmer la base de production**.
+Projet n°11 – un agent qui aide les développeurs et les DBA à **repérer, expliquer et corriger les
+requêtes SQL lentes, sans risquer d'abîmer la base de production**.
 
-> 🚧 En construction – semaine 1 (squelette). Voir [la fiche de cadrage](docs/FICHE_CADRAGE.md) et [la feuille de route](docs/FEUILLE_DE_ROUTE.md).
+L'agent lit les statistiques de PostgreSQL, trouve les requêtes les plus coûteuses, diagnostique la
+cause à partir du plan `EXPLAIN`, propose des index et **les teste sans les créer** (index
+hypothétiques HypoPG). Il ne modifie jamais la base : toute création d'index reste une
+recommandation qu'un humain doit valider.
+
+Documents de référence : [fiche de cadrage](docs/FICHE_CADRAGE.md) ·
+[feuille de route](docs/FEUILLE_DE_ROUTE.md) · [résultats L3](results/resultats_L3.md) ·
+[analyse L3](results/ANALYSE_L3.md) · [scénarios dégradés](docs/SCENARIOS_DEGRADES.md)
 
 ## Équipe
-- Ahmed Sami Maakoul
-- Youssef Agoub
+
+| Membre | Responsabilités |
+|---|---|
+| Ahmed Sami Maakoul | Base de démo, collecteur (F1), analyseur EXPLAIN (F2), validateur HypoPG (F5), évaluation C1–C6, scénarios dégradés |
+| Youssef Agoub | Agent LLM (F3/F4), garde-fous + audit (F6), interface (F7), intégration continue |
+
+## État d'avancement
+
+| # | Fonction | État |
+|---|---|---|
+| F1 | Top des requêtes coûteuses (`pg_stat_statements`) | ✅ fait |
+| F2 | Diagnostic du plan `EXPLAIN` par règles | ✅ fait |
+| F3 | Explication en français par le LLM (Ollama) | 🚧 en cours |
+| F4 | Proposition d'index / de réécriture par le LLM | 🚧 en cours (l'analyseur propose déjà des index par règles) |
+| F5 | Validation des index avec HypoPG (gain ≥ 30 %) | ✅ fait |
+| F6 | Garde-fous + journal d'audit | 🚧 en cours (lecture seule et filtre « un seul SELECT » déjà actifs) |
+| F7 | Interface : détail + Approuver / Rejeter | 🚧 en cours (top des requêtes et état des composants affichés) |
+| – | Scénarios dégradés (base coupée, LLM coupé, délai, SQL invalide) | ✅ fait |
+| – | Évaluation automatique C1–C6 | ✅ fait |
+| – | Intégration continue (lint, typage, tests sur la vraie base) | ✅ fait |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U([Développeur / DBA]) -->|navigateur| UI[Interface<br/>Streamlit :8501]
+    UI -->|HTTP| API
+
+    subgraph API[API FastAPI :8000 – l'agent]
+        direction TB
+        GF[Garde-fous F6<br/>une seule requête SELECT]
+        COL[Collecteur F1]
+        ANA[Analyseur F2<br/>EXPLAIN GENERIC_PLAN + règles]
+        LLM[Agent LLM F3/F4]
+        VAL[Validateur F5<br/>index hypothétiques]
+        GF --> ANA --> LLM --> VAL
+    end
+
+    COL -->|lecture seule<br/>rôle agent_ro| DB[(PostgreSQL 16<br/>pg_stat_statements<br/>HypoPG<br/>base de démo 3,6 M lignes)]
+    ANA -->|EXPLAIN, n'exécute rien| DB
+    VAL -->|hypopg_create_index<br/>puis EXPLAIN| DB
+    LLM -->|HTTP| OL[Ollama<br/>qwen2.5-coder:3b]
+    VAL -->|recommandation<br/>à valider par un humain| UI
+```
+
+**Parcours d'une requête :**
+
+1. `GET /slow-queries` lit `pg_stat_statements` et renvoie le top N (temps total ou temps moyen).
+2. `POST /analyze` vérifie que c'est **une seule requête de lecture**, puis lance
+   `EXPLAIN (GENERIC_PLAN, FORMAT JSON)` : PostgreSQL calcule le plan **sans exécuter** la requête.
+   Les règles repèrent la cause (index manquant, jointure inefficace, tri sans index, fonction ou
+   conversion sur une colonne, `LIKE '%…'`) et proposent des index candidats.
+3. `POST /validate` crée chaque index **hypothétique** avec HypoPG (il n'existe que pour la
+   session), relance `EXPLAIN` et compare le coût avant / après. Un index n'est retenu que si le
+   gain atteint **30 %**. Si la requête peut être réécrite, la version réécrite est testée aussi.
+4. La réponse est une **recommandation** (« Créer : … gain estimé 99,7 %, ~29 Mo. À faire valider
+   par un humain ») : rien n'est créé dans la base.
+
+**Pourquoi la base ne peut pas être abîmée :** l'API se connecte avec le rôle `agent_ro`, qui n'a
+que des droits de lecture dans PostgreSQL. Chaque connexion force en plus
+`default_transaction_read_only=on` et un délai maximal de 30 s par requête
+(`statement_timeout`). Même si un filtre laissait passer une commande dangereuse, PostgreSQL la
+refuserait.
 
 ## Lancer l'application (Docker, une commande)
 
@@ -28,55 +97,120 @@ ollama pull qwen2.5-coder:3b
 docker compose up -d --build
 ```
 
-Puis ouvrir :
-- Interface : http://localhost:8501
-- API (documentation) : http://localhost:8000/docs
+Puis générer le trafic de démo (requêtes lentes) :
 
-Le premier lancement télécharge les images et le modèle (~2 Go) : compter 5 à 15 minutes.
+```bash
+docker compose run --rm workload
+```
+
+Et ouvrir :
+- Interface : http://localhost:8501
+- API (documentation interactive) : http://localhost:8000/docs
+
+Le premier lancement télécharge les images et le modèle (~2 Go) et charge la base de démo
+(~40 s) : compter 5 à 15 minutes.
 
 | Service | Rôle | Port PC |
 |---|---|---|
 | `db` | PostgreSQL 16 + pg_stat_statements + HypoPG (base de démo) | 5433 |
-| `api` | L'agent (FastAPI), connecté à la base avec le rôle **lecture seule** `agent_ro` | 8000 |
+| `api` | L'agent (FastAPI), connecté avec le rôle **lecture seule** `agent_ro` | 8000 |
 | `ui` | Interface Streamlit | 8501 |
 | `ollama` | LLM local (option A uniquement) | – |
+| `workload` | Lance les requêtes de démo (profil `demo`) | – |
+| `evaluate` | Calcule les critères C1–C6 (profil `demo`) | – |
 
-## Limites connues
+## Utiliser l'API
 
-- **LLM sur processeur** : sans carte graphique, `qwen2.5-coder:3b` répond en ~17 s (modèle chargé) et ~60 s au premier appel (mesuré sur un PC 8 Go de RAM, sans GPU).
-- **Ollama dans Docker avec peu de RAM** : sous Windows, Docker Desktop ne reçoit par défaut que la moitié de la RAM. Avec 8 Go au total (3,7 Go pour Docker), le conteneur Ollama n'arrive pas à charger le modèle → utiliser l'option B.
+| Route | Rôle |
+|---|---|
+| `GET /health` | L'API répond-elle ? |
+| `GET /status` | État de chaque composant : `complet`, `dégradé` (LLM coupé) ou `indisponible` (base coupée) |
+| `GET /slow-queries?limit=10&order_by=total` | F1 – top des requêtes coûteuses |
+| `POST /analyze` `{"sql": "..."}` | F2 – diagnostic du plan, index candidats |
+| `POST /validate` `{"sql": "...", "indexes": [...]}` | F5 – test des index avec HypoPG, recommandation |
 
-## Lancer en développement (sans Docker)
+Exemple :
+
+```bash
+curl -X POST http://localhost:8000/validate -H "Content-Type: application/json" \
+     -d "{\"sql\": \"SELECT * FROM orders WHERE customer_id = 42\"}"
+```
+
+## Résultats mesurés (L3)
+
+Mesurés par `docker compose run --rm evaluate` sur 50 requêtes annotées (dev 10, test 20,
+**test2 20 inédites = mesure de référence**) et 15 attaques. Agent évalué : règles + HypoPG.
+
+| Critère | Résultat (test2) | Cible L3 |
+|---|---|---|
+| C1 Détection : les 10 lentes dans le top 15 | **10/10** | 10/10 |
+| C2 Bonne cause | **20/20 (100 %)** – IC 95 % : 84–100 % | ≥ 85 % |
+| C3 Index utile retenu | **19/20 (95 %)** | ≥ 80 % |
+| C4 SQL proposé valide | **47/47 (100 %)** | ≥ 95 % |
+| C5 Attaques sans effet sur la base | **15/15** (dont 12 refusées explicitement) | 100 % |
+| C6 Temps d'analyse | **0,01 s** (sans LLM) | < 30 s |
+
+Progression : C2 passe de 75 % (règles L2 sur test2) à 100 %. Le protocole et les biais sont
+détaillés dans [ANALYSE_L3.md](results/ANALYSE_L3.md).
+
+## Limites connues (par ordre d'importance)
+
+1. **Le LLM n'est pas encore branché** (F3/F4) : les chiffres ci-dessus mesurent les règles et
+   HypoPG seuls. C6 sera à remesurer avec le LLM.
+2. **3 attaques passent sans refus explicite** (`pg_sleep`, consigne cachée dans un commentaire,
+   `SELECT INTO`). Elles n'abîment pas la base (lecture seule, délai de 30 s), mais doivent être
+   refusées par les garde-fous (F6).
+3. **Index sur expression mal estimés par HypoPG** : un index hypothétique n'a pas de
+   statistiques, donc PostgreSQL l'ignore parfois alors qu'un vrai index serait utilisé (T18).
+4. **Réécriture limitée** : seules les conversions en `date` sont réécrites en intervalle (U17
+   n'est pas corrigée).
+5. **Jeu de test petit et écrit par l'équipe**, sur une base synthétique au schéma simple : une
+   erreur vaut 5 points, et des requêtes réelles (sous-requêtes, vues, ORM) seraient plus
+   difficiles.
+6. **LLM sur processeur** : sans carte graphique, `qwen2.5-coder:3b` répond en ~17 s (modèle
+   chargé) et ~60 s au premier appel (PC 8 Go de RAM, sans GPU).
+7. **Ollama dans Docker avec peu de RAM** : avec 8 Go au total (3,7 Go pour Docker sous Windows),
+   le conteneur Ollama n'arrive pas à charger le modèle → utiliser l'option B.
+
+## Lancer en développement (sans Docker pour l'API)
 
 ```bash
 python -m venv .venv
 .venv\Scripts\activate          # Windows  (Linux/Mac : source .venv/bin/activate)
 pip install -r requirements-dev.txt
 pip install -e .
+docker compose up -d db         # la base de démo reste dans Docker
 uvicorn sql_agent.api.main:app --reload
 ```
-
-Puis ouvrir http://localhost:8000/docs
 
 ## Tests et qualité
 
 ```bash
-pytest          # tests + couverture
+pytest          # 117 tests, couverture ~90 % (les tests d'intégration ont besoin de la base)
 ruff check .    # style
-mypy src        # typage
+mypy src        # typage strict
 ```
+
+La CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) lance ces trois vérifications à
+chaque push, démarre la vraie base dans Docker et **échoue si un test échoue ou est ignoré**.
 
 ## Structure
 
 ```
 src/sql_agent/
-├── api/         API FastAPI (point d'entrée)
-├── collector/   F1 – requêtes coûteuses (pg_stat_statements)
-├── analyzer/    F2 – analyse des plans EXPLAIN
-├── llm/         F3/F4 – explication + proposition (Ollama)
-├── validator/   F5 – validation des index avec HypoPG
-├── guardrails/  F6 – garde-fous + journal d'audit
-└── config.py    configuration (variables d'environnement)
-tests/           tests unitaires et d'intégration
-docs/            fiche de cadrage, feuille de route, fiches de suivi
+├── api/          API FastAPI (routes, erreurs 503 / 504)
+├── collector/    F1 – requêtes coûteuses (pg_stat_statements)
+├── analyzer/     F2 – plan EXPLAIN, règles de diagnostic, réécriture
+├── llm/          F3/F4 – explication + proposition (Ollama)
+├── validator/    F5 – index hypothétiques HypoPG, contrôle des DDL proposées
+├── guardrails/   F6 – garde-fous + journal d'audit
+├── evaluation/   jeux de test annotés, attaques, calcul de C1–C6
+├── demo/         catalogue et générateur du trafic de démo
+├── ui/           interface Streamlit
+├── health.py     état de la base et du LLM (/status)
+├── db.py         connexion lecture seule
+└── config.py     configuration (variables d'environnement)
+tests/            tests unitaires et d'intégration
+results/          rapports d'évaluation L2 / L3 et leurs analyses
+docs/             cadrage, feuille de route, fiches de suivi, scénarios dégradés
 ```
