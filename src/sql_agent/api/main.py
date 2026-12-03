@@ -4,9 +4,10 @@ Lancer en local :  uvicorn sql_agent.api.main:app --reload
 Documentation auto : http://localhost:8000/docs
 """
 
+import re
 from collections.abc import Iterator
 from dataclasses import asdict
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -419,6 +420,41 @@ def explain_query(body: AnalyzeIn, conn: Connection) -> ExplainOut:
         validation=_validation_out(best),
         recommendation=recommendation,
     )
+
+
+_CREATE_INDEX = re.compile(r"(?is)^\s*create\s+index\s+[^;]+$")
+
+
+class DecisionIn(BaseModel):
+    sql: str  # la requête analysée
+    index: str  # l'ordre CREATE INDEX recommandé
+    decision: Literal["approuvée", "rejetée"]
+    comment: str = ""
+
+
+class DecisionOut(BaseModel):
+    message: str
+
+
+@app.post("/decision", response_model=DecisionOut)
+def record_decision(body: DecisionIn) -> DecisionOut:
+    """F7 – Enregistre la décision humaine (Approuver / Rejeter) dans le journal d'audit.
+
+    **Rien n'est exécuté dans la base**, même en cas d'approbation : l'agent est en lecture
+    seule. L'index approuvé est transmis au DBA, qui le crée lui-même (hors heures de pointe).
+    """
+    if not _CREATE_INDEX.match(body.index):
+        raise HTTPException(status_code=422, detail="Seul un ordre CREATE INDEX peut être décidé.")
+    detail = body.index + (f" ; commentaire : {body.comment}" if body.comment.strip() else "")
+    log_event("décision humaine", body.sql, body.decision, detail)
+    if body.decision == "approuvée":
+        message = (
+            "Index approuvé et noté dans le journal. Il n'est pas créé par l'agent : "
+            "transmettez l'ordre au DBA pour qu'il le crée."
+        )
+    else:
+        message = "Index rejeté : la décision est notée dans le journal."
+    return DecisionOut(message=message)
 
 
 class AuditEventOut(BaseModel):

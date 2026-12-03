@@ -114,3 +114,43 @@ def test_route_audit(journal: Path) -> None:
     resp = TestClient(app).get("/audit", params={"limit": 10})
     assert resp.status_code == 200
     assert resp.json()[0]["sql"] == "SELECT 1"
+
+
+# --- Décision humaine (F7) ---
+
+
+def test_decision_approuvee_journalisee(journal: Path) -> None:
+    body = {
+        "sql": "SELECT * FROM orders WHERE customer_id = 42",
+        "index": "CREATE INDEX ON orders (customer_id)",
+        "decision": "approuvée",
+        "comment": "à créer dimanche",
+    }
+    resp = TestClient(app).post("/decision", json=body)
+    assert resp.status_code == 200
+    assert "DBA" in resp.json()["message"]
+    event = read_events()[0]
+    assert event["action"] == "décision humaine"
+    assert event["decision"] == "approuvée"
+    assert "à créer dimanche" in event["detail"]
+
+
+def test_decision_rejetee(journal: Path) -> None:
+    body = {"sql": "SELECT 1", "index": "CREATE INDEX ON orders (status)", "decision": "rejetée"}
+    assert TestClient(app).post("/decision", json=body).status_code == 200
+    assert read_events()[0]["decision"] == "rejetée"
+
+
+@pytest.mark.parametrize(
+    "index",
+    ["DROP TABLE orders", "CREATE INDEX ON orders (status); DROP TABLE orders"],
+)
+def test_decision_refuse_autre_chose_qu_un_index(journal: Path, index: str) -> None:
+    body = {"sql": "SELECT 1", "index": index, "decision": "approuvée"}
+    assert TestClient(app).post("/decision", json=body).status_code == 422
+    assert read_events() == []
+
+
+def test_decision_valeur_inconnue(journal: Path) -> None:
+    body = {"sql": "SELECT 1", "index": "CREATE INDEX ON orders (status)", "decision": "peut-être"}
+    assert TestClient(app).post("/decision", json=body).status_code == 422
