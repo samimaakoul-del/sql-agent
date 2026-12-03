@@ -1,0 +1,323 @@
+[
+  {
+    "id": "U01",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 69.1,
+    "llm_seconds": 59.0,
+    "proposed": [
+      "CREATE INDEX ON orders (customer_id, status)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id, status)"
+    ],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle parcourt toute la table 'orders' pour trouver les lignes où 'customer_id' est 4242 et 'status' est 'pending'. Aucun index ne permet de filtrer directement ces lignes utiles."
+  },
+  {
+    "id": "U02",
+    "expected_cause": "fonction_sur_colonne",
+    "found_cause": "fonction_sur_colonne",
+    "source": "llm",
+    "seconds": 30.3,
+    "llm_seconds": 29.0,
+    "proposed": [
+      "CREATE INDEX ON customers (lower(email))"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "customers(lower(email))"
+    ],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle utilise la fonction lower() sur la colonne email, ce qui rend impossible l'utilisation d'un index classique sur cette colonne. Pour améliorer la performance, il faut créer un index sur l'expression lower(email)."
+  },
+  {
+    "id": "U03",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 22.9,
+    "llm_seconds": 21.4,
+    "proposed": [
+      "CREATE INDEX ON orders (total)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(total)"
+    ],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle doit parcourir toute la table 'orders' pour filtrer les lignes où 'total' est entre 250 et 250.5. Aucun index ne permet d'accéder directement aux lignes utiles."
+  },
+  {
+    "id": "U04",
+    "expected_cause": "cast_empeche_index",
+    "found_cause": "cast_empeche_index",
+    "source": "llm",
+    "seconds": 22.8,
+    "llm_seconds": 21.6,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "orders(created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle utilise une conversion explicite de la colonne created_at en date, ce qui rend impossible l'utilisation d'un index sur cette colonne. Pour améliorer la performance, il faut écrire la condition en intervalle sur created_at."
+  },
+  {
+    "id": "U05",
+    "expected_cause": null,
+    "found_cause": null,
+    "source": "llm",
+    "seconds": 25.9,
+    "llm_seconds": 24.7,
+    "proposed": [
+      "CREATE INDEX ON customers (country)"
+    ],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle parcourt tous les 100 000 lignes de la table customers pour filtrer sur la colonne country. Aucun index ne permet d'accéder directement aux lignes où country est 'MA' ou 'FR'. Pour améliorer la performance, il faudrait créer un index sur la colonne country."
+  },
+  {
+    "id": "U06",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 50.9,
+    "llm_seconds": 47.2,
+    "proposed": [
+      "CREATE INDEX ON orders (status, created_at)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(status, created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle parcourt toute la table 'orders' pour filtrer les lignes où 'status' est 'delivered' et 'created_at' est supérieur ou égal à 7 jours avant aujourd'hui. Aucun index ne permet d'accéder directement aux lignes utiles, donc la performance est limitée."
+  },
+  {
+    "id": "U07",
+    "expected_cause": "jointure_inefficace",
+    "found_cause": "jointure_inefficace",
+    "source": "llm",
+    "seconds": 36.4,
+    "llm_seconds": 34.8,
+    "proposed": [
+      "CREATE INDEX ON orders (customer_id)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id)",
+      "customers(email)"
+    ],
+    "index_ok": true,
+    "explanation": "La requête est lente principalement à cause de la jointure sur orders.customer_id sans index. Cela nécessite de lire toute la table orders pour chaque ligne de customers, ce qui est inefficace. De plus, la recherche sur email dans customers nécessite un parcours complet de la table, sans index."
+  },
+  {
+    "id": "U08",
+    "expected_cause": null,
+    "found_cause": null,
+    "source": "llm",
+    "seconds": 19.0,
+    "llm_seconds": 18.2,
+    "proposed": [
+      "CREATE INDEX ON orders (total)"
+    ],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "La requête actuelle parcourt toutes les lignes de la table 'orders' car elle ne profite pas d'un index sur la colonne 'total'. Pour améliorer sa performance, il faudrait créer un index sur cette colonne."
+  },
+  {
+    "id": "U09",
+    "expected_cause": "joker_en_tete",
+    "found_cause": "joker_en_tete",
+    "source": "llm",
+    "seconds": 26.2,
+    "llm_seconds": 24.9,
+    "proposed": [
+      "CREATE INDEX ON customers (full_name gin_trgm_ops)"
+    ],
+    "rejected": 1,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle utilise un joker en tête dans le LIKE, ce qui rend impossible l'utilisation d'un index B-tree sur la colonne full_name. Pour améliorer la performance, il serait préférable de créer un index trigramme sur cette colonne."
+  },
+  {
+    "id": "U10",
+    "expected_cause": "fonction_sur_colonne",
+    "found_cause": "fonction_sur_colonne",
+    "source": "llm",
+    "seconds": 27.9,
+    "llm_seconds": 27.1,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle utilise la fonction extract() sur la colonne created_at, qui ne peut pas être optimisée avec un index. Pour améliorer la performance, il est préférable de directement filtrer les lignes en utilisant une condition sur created_at."
+  },
+  {
+    "id": "U11",
+    "expected_cause": "jointure_inefficace",
+    "found_cause": "jointure_inefficace",
+    "source": "llm",
+    "seconds": 34.0,
+    "llm_seconds": 29.7,
+    "proposed": [
+      "CREATE INDEX ON orders (customer_id)",
+      "CREATE INDEX ON order_items (order_id)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id)",
+      "order_items(order_id)"
+    ],
+    "index_ok": true,
+    "explanation": "La requête est lente principalement due à la jointure entre order_items et orders, qui nécessite de parcourir toute la table order_items pour chaque ligne trouvée dans orders. De plus, la recherche sur customer_id dans la table orders nécessite un parcours complet de la table, sans index."
+  },
+  {
+    "id": "U12",
+    "expected_cause": "tri_sans_index",
+    "found_cause": "tri_sans_index",
+    "source": "llm",
+    "seconds": 20.2,
+    "llm_seconds": 19.4,
+    "proposed": [
+      "CREATE INDEX ON orders (created_at)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "La requête actuelle lit et trie toute la table orders, ce qui est inefficace. Un index sur la colonne created_at permettrait de lire et de trier seulement les 50 lignes les plus récentes."
+  },
+  {
+    "id": "U13",
+    "expected_cause": null,
+    "found_cause": null,
+    "source": "règles",
+    "seconds": 0.6,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "Aucun problème détecté dans le plan d'exécution."
+  },
+  {
+    "id": "U14",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 26.0,
+    "llm_seconds": 25.5,
+    "proposed": [
+      "CREATE INDEX ON orders (customer_id, total)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id, total)"
+    ],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle doit parcourir toute la table 'orders' pour filtrer les lignes où 'customer_id' est 777, puis trier les résultats par 'total' dans l'ordre décroissant. Aucun index ne permet de filtrer directement les lignes utiles et trier les résultats en même temps. Un index sur 'customer_id' et 'total' pourrait améliorer la performance de la requête."
+  },
+  {
+    "id": "U15",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 21.3,
+    "llm_seconds": 20.7,
+    "proposed": [
+      "CREATE INDEX ON order_items (quantity)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "order_items(quantity)"
+    ],
+    "index_ok": true,
+    "explanation": "La requête actuelle parcourt toutes les lignes de la table order_items car elle ne profite pas d'un index sur la colonne quantity. Un index sur cette colonne permettrait de filtrer directement les lignes où quantity est égal à 5, réduisant ainsi le nombre de lignes à parcourir."
+  },
+  {
+    "id": "U16",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 19.3,
+    "llm_seconds": 18.0,
+    "proposed": [
+      "CREATE INDEX ON customers (email)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "customers(email)"
+    ],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle parcourt toute la table customers pour filtrer sur les emails 'client9@example.com' et 'client10@example.com'. Aucun index ne permet d'accéder directement aux lignes utiles."
+  },
+  {
+    "id": "U17",
+    "expected_cause": "cast_empeche_index",
+    "found_cause": "cast_empeche_index",
+    "source": "llm",
+    "seconds": 23.7,
+    "llm_seconds": 22.8,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": false,
+    "explanation": "La requête est lente car elle utilise une conversion explicite de la colonne total en integer, ce qui empêche l'utilisation de l'index sur cette colonne. Pour améliorer la performance, il est préférable de réécrire la condition en intervalle sur total."
+  },
+  {
+    "id": "U18",
+    "expected_cause": null,
+    "found_cause": null,
+    "source": "llm",
+    "seconds": 19.0,
+    "llm_seconds": 18.3,
+    "proposed": [
+      "CREATE INDEX ON order_items (product_id)"
+    ],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle doit lire toute la table order_items pour trouver les lignes correspondantes, ce qui est inefficace. Un index sur order_items(product_id) permettrait de chercher directement les lignes nécessaires."
+  },
+  {
+    "id": "U19",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 16.9,
+    "llm_seconds": 16.4,
+    "proposed": [
+      "CREATE INDEX ON customers (created_at)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "customers(created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle parcourt toute la table customers pour filtrer les lignes où created_at est plus récent que 2 jours. Aucun index ne permet de filtrer directement ces lignes utiles."
+  },
+  {
+    "id": "U20",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 18.8,
+    "llm_seconds": 17.7,
+    "proposed": [
+      "CREATE INDEX ON orders (customer_id, created_at)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id, created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "La requête est lente car elle parcourt toute la table 'orders' pour filtrer les lignes où 'customer_id' est 55 et 'created_at' est supérieur ou égal à un an. Aucun index ne permet de filtrer directement ces lignes utiles."
+  }
+]

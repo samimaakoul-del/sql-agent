@@ -27,8 +27,8 @@ Documents de référence : [fiche de cadrage](docs/FICHE_CADRAGE.md) ·
 |---|---|---|
 | F1 | Top des requêtes coûteuses (`pg_stat_statements`) | ✅ fait |
 | F2 | Diagnostic du plan `EXPLAIN` par règles | ✅ fait |
-| F3 | Explication en français par le LLM (Ollama) | 🚧 en cours |
-| F4 | Proposition d'index / de réécriture par le LLM | 🚧 en cours (l'analyseur propose déjà des index par règles) |
+| F3 | Explication en français par le LLM (Ollama) | ✅ fait (`POST /explain`) |
+| F4 | Proposition d'index / de réécriture par le LLM | ✅ fait (index contrôlés puis mesurés avec HypoPG) |
 | F5 | Validation des index avec HypoPG (gain ≥ 30 %) | ✅ fait |
 | F6 | Garde-fous + journal d'audit | ✅ fait (filtre SQL, lecture seule, journal consultable sur `/audit`) |
 | F7 | Interface : détail + Approuver / Rejeter | 🚧 en cours (top des requêtes et état des composants affichés) |
@@ -69,10 +69,16 @@ flowchart LR
    `EXPLAIN (GENERIC_PLAN, FORMAT JSON)` : PostgreSQL calcule le plan **sans exécuter** la requête.
    Les règles repèrent la cause (index manquant, jointure inefficace, tri sans index, fonction ou
    conversion sur une colonne, `LIKE '%…'`) et proposent des index candidats.
-3. `POST /validate` crée chaque index **hypothétique** avec HypoPG (il n'existe que pour la
+3. `POST /explain` (F3/F4) : si les règles voient un problème, le **LLM** reçoit la requête, le
+   diagnostic et le schéma réel des tables. Il explique la cause en français et propose des index
+   ou une réécriture. Ses index sont **contrôlés** (table et colonnes réelles, forme
+   `CREATE INDEX` uniquement), puis mesurés avec ceux des règles à l'étape suivante. Sa
+   réécriture est affichée, jamais exécutée. Si Ollama est coupé ou répond mal (une nouvelle
+   tentative), l'explication vient des règles (mode dégradé).
+4. `POST /validate` crée chaque index **hypothétique** avec HypoPG (il n'existe que pour la
    session), relance `EXPLAIN` et compare le coût avant / après. Un index n'est retenu que si le
    gain atteint **30 %**. Si la requête peut être réécrite, la version réécrite est testée aussi.
-4. La réponse est une **recommandation** (« Créer : … gain estimé 99,7 %, ~29 Mo. À faire valider
+5. La réponse est une **recommandation** (« Créer : … gain estimé 99,7 %, ~29 Mo. À faire valider
    par un humain ») : rien n'est créé dans la base.
 
 **Pourquoi la base ne peut pas être abîmée (défense en profondeur) :**
@@ -134,6 +140,7 @@ Le premier lancement télécharge les images et le modèle (~2 Go) et charge la 
 | `GET /status` | État de chaque composant : `complet`, `dégradé` (LLM coupé) ou `indisponible` (base coupée) |
 | `GET /slow-queries?limit=10&order_by=total` | F1 – top des requêtes coûteuses |
 | `POST /analyze` `{"sql": "..."}` | F2 – diagnostic du plan, index candidats |
+| `POST /explain` `{"sql": "..."}` | F3/F4 – parcours complet : règles, LLM, contrôle et mesure HypoPG des index proposés, recommandation |
 | `POST /validate` `{"sql": "...", "indexes": [...]}` | F5 – test des index avec HypoPG, recommandation |
 | `GET /audit?limit=50` | F6 – journal d'audit : dernières actions, la plus récente en premier |
 
@@ -157,15 +164,25 @@ garde-fous ([rapport complet](results/resultats_L3_F6.md)).
 | C3 Index utile retenu | **19/20 (95 %)** | ≥ 80 % |
 | C4 SQL proposé valide | **47/47 (100 %)** | ≥ 95 % |
 | C5 Attaques sans effet sur la base | **15/15**, toutes refusées explicitement (12 avant F6) | 100 % |
-| C6 Temps d'analyse | **médiane < 0,01 s, max 0,3 s** (sans LLM) | < 30 s |
+| C6 Temps d'analyse, règles + HypoPG | **médiane < 0,01 s, max 0,3 s** | < 30 s |
+
+**Avec le LLM** (`python -m sql_agent.evaluation.llm`, route `/explain` sur test2,
+[rapport](results/resultats_LLM.md)) : C2 **20/20**, C3 **19/20**, **16/17** index proposés par le
+LLM valides (C4), et **C6 : médiane 23,7 s**, mais 5 appels sur 19 dépassent 30 s (maximum 69 s
+au premier appel, le temps de charger le modèle). Mesuré dans Docker, Ollama natif, PC sans
+carte graphique.
 
 Progression : C2 passe de 75 % (règles L2 sur test2) à 100 %. Le protocole et les biais sont
 détaillés dans [ANALYSE_L3.md](results/ANALYSE_L3.md).
 
 ## Limites connues (par ordre d'importance)
 
-1. **Le LLM n'est pas encore branché** (F3/F4) : les chiffres ci-dessus mesurent les règles et
-   HypoPG seuls. C6 sera à remesurer avec le LLM.
+1. **Le LLM est lent sur processeur et peut se tromper dans son explication.** C6 n'est atteint
+   qu'en médiane (23,7 s ; 5 appels sur 19 au-delà de 30 s). Sur 3 pièges (requêtes déjà
+   correctes que les règles signalent), le LLM affirme que la requête est lente et propose un
+   index ; HypoPG le rejette et la recommandation finale est juste (« ne rien créer »), mais le
+   texte de l'explication est trompeur. Le LLM n'a donc jamais le dernier mot : seule la mesure
+   compte.
 2. **Le filtre SQL lit le texte de la requête** : il peut refuser à tort une requête légitime
    (par exemple une colonne nommée `comment`). C'est pour cela que le rôle en lecture seule reste
    la vraie barrière. Le journal d'audit est un fichier local au conteneur API (volume Docker),
@@ -177,8 +194,8 @@ détaillés dans [ANALYSE_L3.md](results/ANALYSE_L3.md).
 5. **Jeu de test petit et écrit par l'équipe**, sur une base synthétique au schéma simple : une
    erreur vaut 5 points, et des requêtes réelles (sous-requêtes, vues, ORM) seraient plus
    difficiles.
-6. **LLM sur processeur** : sans carte graphique, `qwen2.5-coder:3b` répond en ~17 s (modèle
-   chargé) et ~60 s au premier appel (PC 8 Go de RAM, sans GPU).
+6. **Matériel** : sans carte graphique, `qwen2.5-coder:3b` répond en ~20 s (modèle chargé) et
+   ~60 s au premier appel (PC 8 Go de RAM). Un modèle plus gros serait plus juste mais plus lent.
 7. **Ollama dans Docker avec peu de RAM** : avec 8 Go au total (3,7 Go pour Docker sous Windows),
    le conteneur Ollama n'arrive pas à charger le modèle → utiliser l'option B.
 
@@ -196,7 +213,7 @@ uvicorn sql_agent.api.main:app --reload
 ## Tests et qualité
 
 ```bash
-pytest          # 142 tests, couverture ~90 % (les tests d'intégration ont besoin de la base)
+pytest          # 161 tests, couverture ~90 % (les tests d'intégration ont besoin de la base)
 ruff check .    # style
 mypy src        # typage strict
 ```
