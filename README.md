@@ -31,7 +31,7 @@ Documents de référence : [fiche de cadrage](docs/FICHE_CADRAGE.md) ·
 | F4 | Proposition d'index / de réécriture par le LLM | ✅ fait (index contrôlés puis mesurés avec HypoPG) |
 | F5 | Validation des index avec HypoPG (gain ≥ 30 %) | ✅ fait |
 | F6 | Garde-fous + journal d'audit | ✅ fait (filtre SQL, lecture seule, journal consultable sur `/audit`) |
-| F7 | Interface : détail + Approuver / Rejeter | 🚧 en cours (top des requêtes et état des composants affichés) |
+| F7 | Interface : détail + Approuver / Rejeter | ✅ analyse complète, décision humaine notée au journal (rien n'est créé) |
 | – | Scénarios dégradés (base coupée, LLM coupé, délai, SQL invalide) | ✅ fait |
 | – | Évaluation automatique C1–C6 | ✅ fait |
 | – | Intégration continue (lint, typage, tests sur la vraie base) | ✅ fait |
@@ -143,6 +143,7 @@ Le premier lancement télécharge les images et le modèle (~2 Go) et charge la 
 | `POST /explain` `{"sql": "..."}` | F3/F4 – parcours complet : règles, LLM, contrôle et mesure HypoPG des index proposés, recommandation |
 | `POST /validate` `{"sql": "...", "indexes": [...]}` | F5 – test des index avec HypoPG, recommandation |
 | `GET /audit?limit=50` | F6 – journal d'audit : dernières actions, la plus récente en premier |
+| `POST /decision` `{"sql": "...", "index": "CREATE INDEX ...", "decision": "approuvée"}` | F7 – décision humaine (approuvée / rejetée) notée au journal ; l'index n'est jamais créé par l'agent |
 
 Exemple :
 
@@ -213,7 +214,7 @@ uvicorn sql_agent.api.main:app --reload
 ## Tests et qualité
 
 ```bash
-pytest          # 161 tests, couverture ~90 % (les tests d'intégration ont besoin de la base)
+pytest          # 166 tests, couverture ~90 % (les tests d'intégration ont besoin de la base)
 ruff check .    # style
 mypy src        # typage strict
 ```
