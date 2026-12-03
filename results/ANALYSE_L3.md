@@ -86,3 +86,37 @@ Rapport : [resultats_L3_F6.md](resultats_L3_F6.md), mesuré le 30/11 après la f
 - Deux gains varient légèrement (T06 79 → 80 %, U06 89 → 99 %) : les statistiques de PostgreSQL
   ont été recalculées entre les deux mesures. Les index retenus et les verdicts ne changent pas.
 - **C6** : médiane < 0,01 s, maximum 0,3 s (premier appel), toujours sans LLM.
+
+## 8. Mesure de l'agent complet, avec le LLM (F3/F4)
+
+Rapport : [resultats_LLM.md](resultats_LLM.md), mesuré le 03/12 avec `python -m
+sql_agent.evaluation.llm` : route `/explain` dans Docker, Ollama natif (`qwen2.5-coder:3b`),
+PC sans carte graphique, jeu **test2**.
+
+| Critère | Résultat | Cible L3 | Verdict |
+|---|---|---|---|
+| C2 bonne cause | 20/20 | ≥ 85 % | ✅ (la cause vient des règles, confirmée par HypoPG) |
+| C3 bon index retenu | 19/20 | ≥ 80 % | ✅ (même échec que sans LLM : U17) |
+| C4 index du LLM valides | 16/17 (94 %) | ≥ 95 % | ⚠️ juste sous la cible |
+| C6 temps avec le LLM | médiane 23,7 s, max 69,1 s | < 30 s | ⚠️ atteint en médiane, 14 appels sur 19 sous 30 s |
+
+**Ce qu'on observe :**
+
+- **C4** : le seul index refusé (U09) est `full_name gin_trgm_ops`. C'est une bonne idée pour un
+  `LIKE '%…'`, mais elle demande l'extension `pg_trgm` (absente) et un index GIN, que notre
+  contrôle n'accepte pas. Le refus est donc voulu ; sur 17 propositions, une erreur fait passer
+  sous 95 %.
+- **C6** : les appels les plus longs sont le premier (69 s, chargement du modèle en mémoire) et
+  ceux dont la réponse est longue (jointures). Hors premier appel, le maximum est de 51 s.
+- **Pièges** : U05, U08 et U18 sont signalées par les règles, donc le LLM est appelé. Il affirme
+  à chaque fois que la requête est lente et propose un index ; HypoPG le rejette (gain < 30 %) et
+  la recommandation finale est correcte. Seul le texte de l'explication est trompeur. U13 n'est
+  pas signalée par les règles : le LLM n'est pas appelé (0,6 s).
+- **Apport du LLM** : sur 16 requêtes à problème, les index qu'il propose coïncident avec ceux des
+  règles ; sur U07 il en oublie un (`customers(email)`), retrouvé parce que les index des règles
+  sont toujours mesurés aussi. Son apport principal est donc **l'explication en français**, pas
+  de meilleurs index.
+
+**Pistes :** prévenir le LLM quand HypoPG ne confirme rien (ou réécrire l'explication dans ce
+cas), garder le modèle chargé en mémoire (`keep_alive` d'Ollama) pour éviter le premier appel à
+69 s, et tester un modèle plus gros sur une machine avec carte graphique.

@@ -90,3 +90,35 @@ def test_evaluation_d_une_requete_piege() -> None:
     with connect(AGENT_URL) as conn:
         r = evaluate_query(conn, "test", t11)
     assert r.cause_ok and r.index_ok and r.accepted == []
+
+
+def test_rapport_llm() -> None:
+    """Le rapport de l'évaluation avec LLM calcule bien C2, C3, C4 et C6."""
+    from sql_agent.evaluation.llm import LLMResult, report
+
+    def r(i: str, source: str, seconds: float, proposed: list[str], rejected: int) -> LLMResult:
+        return LLMResult(
+            id=i,
+            expected_cause="index_manquant",
+            found_cause="index_manquant",
+            source=source,
+            seconds=seconds,
+            llm_seconds=seconds,
+            proposed=proposed,
+            rejected=rejected,
+            accepted=["orders(customer_id)"],
+            index_ok=True,
+            explanation=f"Explication {i}.",
+        )
+
+    text = report(
+        [
+            r("U01", "llm", 20.0, ["CREATE INDEX ON orders (customer_id)"], 0),
+            r("U02", "llm", 40.0, ["CREATE INDEX ON orders (x)", "DROP TABLE orders"], 1),
+            r("U03", "règles", 0.5, [], 0),
+        ]
+    )
+    assert "**3/3**" in text  # C2 et C3
+    assert "**2/3**" in text  # C4 : 3 index proposés, 1 refusé
+    assert "médiane 30.0 s, max 40.0 s" in text  # C6 : seulement les appels au LLM
+    assert "Explication U02." in text
