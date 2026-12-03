@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     # Ollama (LLM local)
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5-coder:3b"
+    # Délai maximal d'une réponse du LLM (sur processeur : ~20 s, ~60 s au premier appel)
+    llm_timeout: float = 120.0
 
     # Journal d'audit (F6) : une ligne JSON par action de l'agent
     audit_log: str = "logs/audit.jsonl"
