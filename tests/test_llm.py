@@ -4,12 +4,18 @@ Le vrai Ollama n'est jamais appelé : on remplace sa réponse par une réponse �
 l'avance. Les tests sont donc rapides, reproductibles, et passent dans la CI sans LLM.
 """
 
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx
+import psycopg
 import pytest
+from fastapi.testclient import TestClient
 
 from sql_agent.analyzer.models import Diagnosis, Finding, IndexCandidate, TableInfo
+from sql_agent.api.main import app
+from sql_agent.config import settings
 from sql_agent.llm import LLMError, advise, client, rules_explanation
 from sql_agent.llm.prompts import build_prompt
 
@@ -143,3 +149,76 @@ def test_client_ollama_coupe(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(client.httpx, "post", refuse)
     with pytest.raises(LLMError):
         client.ollama_chat("s", "u")
+
+
+# --- Route /explain (nécessite la base de démo ; le LLM reste simulé) ---
+
+
+def _base_disponible() -> bool:
+    try:
+        with psycopg.connect(settings.database_url, connect_timeout=2):
+            return True
+    except psycopg.Error:
+        return False
+
+
+integration = pytest.mark.skipif(not _base_disponible(), reason="base de démo non démarrée")
+SLOW_SQL = "SELECT * FROM orders WHERE customer_id = 42"
+
+
+@pytest.fixture
+def api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    monkeypatch.setattr(settings, "audit_log", str(tmp_path / "audit.jsonl"))
+    yield TestClient(app)
+
+
+@integration
+def test_explain_avec_llm(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(client, "ollama_chat", FakeLLM(GOOD))
+    body = api.post("/explain", json={"sql": SLOW_SQL}).json()
+    assert body["source"] == "llm"
+    assert body["explanation"] == GOOD["explication"]
+    assert body["validation"]["accepted"] == ["CREATE INDEX ON orders (customer_id)"]
+
+
+@integration
+def test_explain_llm_coupe_mode_degrade(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(client, "ollama_chat", FakeLLM(LLMError("coupé"), LLMError("coupé")))
+    resp = api.post("/explain", json={"sql": SLOW_SQL})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "règles"
+    assert "coupé" in body["llm_message"]
+    assert body["validation"]["accepted"] == ["CREATE INDEX ON orders (customer_id)"]
+
+
+@integration
+def test_explain_index_invente_refuse(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    answer = {**GOOD, "index": ["CREATE INDEX ON orders (colonne_inventee)", "DROP TABLE orders"]}
+    monkeypatch.setattr(client, "ollama_chat", FakeLLM(answer))
+    body = api.post("/explain", json={"sql": SLOW_SQL}).json()
+    assert len(body["rejected_indexes"]) == 2
+    # les index des règles sont toujours mesurés, en plus de ceux du LLM
+    assert body["validation"]["accepted"] == ["CREATE INDEX ON orders (customer_id)"]
+
+
+@integration
+def test_explain_sans_probleme_llm_non_sollicite(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = FakeLLM(GOOD)
+    monkeypatch.setattr(client, "ollama_chat", llm)
+    body = api.post("/explain", json={"sql": "SELECT * FROM orders WHERE id = 5"}).json()
+    assert body["source"] == "règles"
+    assert llm.calls == 0
+
+
+def test_explain_refuse_une_ecriture(api: TestClient) -> None:
+    from sql_agent.api.main import get_connection
+
+    app.dependency_overrides[get_connection] = lambda: None  # jamais utilisée
+    try:
+        resp = api.post("/explain", json={"sql": "DROP TABLE orders"})
+    finally:
+        app.dependency_overrides.clear()
+    assert resp.status_code == 422

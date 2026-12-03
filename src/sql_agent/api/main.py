@@ -22,6 +22,7 @@ from sql_agent.collector.slow_queries import OrderBy
 from sql_agent.db import connect
 from sql_agent.guardrails import GuardrailError, check_query, log_event, read_events
 from sql_agent.health import check_database, check_llm
+from sql_agent.llm import LLMError, advise, rules_explanation
 from sql_agent.validator import InvalidIndexError, ValidationResult, evaluate, parse_index_ddl
 
 app = FastAPI(
@@ -334,6 +335,88 @@ def validate_indexes(body: ValidateIn, conn: Connection) -> ValidateOut:
         original=_validation_out(original),
         rewritten=_validation_out(rewritten) if rewritten else None,
         rejected_indexes=rejected,
+        recommendation=recommendation,
+    )
+
+
+class ExplainOut(BaseModel):
+    primary_cause: str | None
+    explanation: str
+    source: str  # « llm » ou « règles » (mode dégradé)
+    llm_model: str | None
+    llm_seconds: float | None
+    llm_message: str | None  # pourquoi le LLM n'a pas été utilisé
+    proposed_indexes: list[str]  # index proposés par le LLM (ou par les règles si mode dégradé)
+    rejected_indexes: list[RejectedIndexOut]  # propositions du LLM refusées par le contrôle
+    rewrite: str | None  # réécriture proposée : montrée, jamais exécutée
+    validation: ValidationOut
+    recommendation: str
+
+
+@app.post("/explain", response_model=ExplainOut)
+def explain_query(body: AnalyzeIn, conn: Connection) -> ExplainOut:
+    """F3/F4 – Le LLM explique la cause et propose des index ; HypoPG les mesure.
+
+    - Les règles décident d'abord : si elles ne voient aucun problème, le LLM n'est pas
+      sollicité (il inventerait un problème, et on gagne 15 à 30 s).
+    - Si le LLM est coupé ou répond mal (une nouvelle tentative), on garde le diagnostic
+      par règles : la réponse reste utile, `source` vaut alors « règles ».
+    """
+    sql = _guard("explication", body.sql)
+    try:
+        d = analyze(conn, sql)
+    except AnalysisError as exc:
+        log_event("explication", sql, "refusée", str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    tables = table_info(conn, set(relations(d.plan).values()))
+
+    rejected: list[RejectedIndexOut] = []
+    try:
+        if d.primary_cause is None:
+            raise LLMError("Aucun problème détecté par les règles : le LLM n'est pas sollicité.")
+        advice = advise(d, tables)
+    except LLMError as exc:
+        explanation, source, model, seconds = rules_explanation(d), "règles", None, None
+        llm_message: str | None = str(exc)
+        proposed = [c.ddl() for c in d.candidates]
+        candidates = d.candidates
+        rewrite = d.rewritten_query
+    else:
+        explanation, source = advice.explanation, "llm"
+        model, seconds, llm_message = advice.model, advice.seconds, None
+        proposed = advice.indexes
+        candidates = []
+        for ddl in advice.indexes:
+            try:
+                candidates.append(parse_index_ddl(ddl, tables))
+            except InvalidIndexError as exc:
+                rejected.append(RejectedIndexOut(ddl=ddl, reason=str(exc)))
+                log_event("index refusé", ddl, "refusée", str(exc))
+        # Les index des règles sont mesurés avec ceux du LLM : HypoPG garde ceux qui servent.
+        candidates += [c for c in d.candidates if c not in candidates]
+        rewrite = advice.rewrite
+
+    # Mesure HypoPG sur la requête, et sur sa réécriture vérifiée par les règles s'il y en a une
+    # (la réécriture du LLM est seulement montrée : rien ne garantit qu'elle soit équivalente).
+    result = evaluate(conn, d.analyzed_query, candidates)
+    rewritten = evaluate(conn, d.rewritten_query, candidates) if d.rewritten_query else None
+    if rewritten and (rewritten.combined_gain_pct or 0) > (result.combined_gain_pct or 0):
+        best = rewritten
+    else:
+        best = result
+    recommendation = _recommendation(result, rewritten)
+    log_event("explication", sql, "acceptée", f"source : {source} ; {recommendation}")
+    return ExplainOut(
+        primary_cause=confirmed_cause(d.primary_cause, bool(best.accepted)),
+        explanation=explanation,
+        source=source,
+        llm_model=model,
+        llm_seconds=seconds,
+        llm_message=llm_message,
+        proposed_indexes=proposed,
+        rejected_indexes=rejected,
+        rewrite=rewrite,
+        validation=_validation_out(best),
         recommendation=recommendation,
     )
 
