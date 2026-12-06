@@ -11,6 +11,7 @@ hypothétiques HypoPG). Il ne modifie jamais la base : toute création d'index r
 recommandation qu'un humain doit valider.
 
 Documents de référence : **[compte rendu (PDF, 5 pages)](docs/compte_rendu/COMPTE_RENDU.pdf)** ·
+**[diapositives](docs/soutenance/DIAPOSITIVES.pdf)** ([notes d'orateur](docs/soutenance/NOTES_ORATEUR.md)) ·
 [fiche de cadrage](docs/FICHE_CADRAGE.md) ·
 [feuille de route](docs/FEUILLE_DE_ROUTE.md) · [résultats L3](results/resultats_L3.md) ·
 [analyse L3](results/ANALYSE_L3.md) · [scénarios dégradés](docs/SCENARIOS_DEGRADES.md)
