@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Compte rendu – Agent SQL</title>
+<style>
+  @page { size: A4; margin: 15mm 16mm 15mm 16mm; }
+  :root { --ink:#1f2933; --muted:#52606d; --line:#d9dee3; --accent:#1d6f6a; --soft:#eef3f3; }
+  html { background:#fff; }
+  body { font-family: "Segoe UI", Calibri, Arial, sans-serif; font-size: 9.6pt; line-height: 1.42;
+         color: var(--ink); background:#fff; margin: 0 auto; max-width: 180mm; }
+  h1 { font-size: 17pt; margin: 0 0 2pt; color: var(--accent); letter-spacing: -0.2pt; }
+  h2 { font-size: 12pt; margin: 11pt 0 4pt; color: var(--accent); border-bottom: 1.2pt solid var(--accent);
+       padding-bottom: 1.5pt; break-after: avoid; }
+  h3 { font-size: 10pt; margin: 7pt 0 2pt; break-after: avoid; }
+  p { margin: 3pt 0 4pt; text-align: justify; }
+  ul, ol { margin: 2pt 0 4pt; padding-left: 15pt; }
+  li { margin: 1pt 0; }
+  .meta { color: var(--muted); font-size: 8.8pt; margin-bottom: 5pt; }
+  .abstract { background: var(--soft); border-left: 3pt solid var(--accent); padding: 5pt 8pt; margin: 6pt 0 4pt; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt 0 5pt; font-size: 8.5pt; }
+  tr { break-inside: avoid; } thead, tr:first-child { break-after: avoid; }
+  th, td { border: 0.6pt solid var(--line); padding: 2.2pt 4pt; vertical-align: top; text-align: left; }
+  th { background: var(--soft); font-weight: 600; }
+  td.n, th.n { text-align: center; white-space: nowrap; }
+  figure { margin: 6pt 0 6pt; break-inside: avoid; }
+  figure svg { width: 100%; height: auto; display: block; }
+  figcaption { font-size: 8.4pt; color: var(--muted); margin-top: 2pt; }
+  figcaption b { color: var(--ink); }
+  code { font-family: Consolas, "Courier New", monospace; font-size: 8.4pt; background: #f3f5f7; padding: 0 2pt; border-radius: 2pt; }
+  .ok { color: #1d6f6a; font-weight: 600; } .warn { color: #b45309; font-weight: 600; }
+  .sources li { font-size: 8.4pt; }
+  .small { font-size: 8.4pt; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<h1>Agent d'optimisation de requêtes SQL – Compte rendu</h1>
+<div class="meta">Projet n°11 « Agent de gestion de base de données » · AHMED SAMI MAAKOUL, YOUSSEF AGOUB ·
+Dépôt : github.com/samimaakoul-del/sql-agent (état de <code>main</code> au 06/12/2026, commit <code>2facf69</code>)</div>
+
+<div class="abstract"><b>En bref.</b> L'agent repère les requêtes lentes d'une base PostgreSQL, explique leur cause
+en français et propose un index ou une réécriture, <b>sans jamais modifier la base</b>. Chaque index est testé
+« pour de faux » avec HypoPG, et seul un humain peut le valider. Sur 20 requêtes inédites, la cause
+est juste pour <b>20/20</b> et l'index utile retenu pour <b>19/20</b>. Les <b>15 attaques</b> sont refusées. Avec le
+LLM local, une analyse prend <b>23,7 s en médiane</b>, mais 5 appels sur 19 dépassent la cible de 30 s.</div>
+
+<h2>1. Problème, périmètre et architecture</h2>
+
+<p><b>Problème.</b> Comment aider développeurs et DBA à <i>repérer, expliquer et corriger</i> les requêtes SQL
+lentes sans risquer d'abîmer la production ? La tension est double : performance (ajouter un index) contre
+risque (verrous, écritures ralenties), et automatisation contre contrôle humain. Le périmètre est celui de
+la fiche de cadrage : PostgreSQL seul, une base de démonstration de 3,6 millions de lignes (clients,
+commandes, lignes de commande, produits), et les fonctions F1 à F7, toutes livrées.</p>
+
+<figure>
+<svg viewBox="0 0 640 196" role="img" aria-label="Architecture de l'agent">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606d"/></marker></defs>
+  <rect x="4" y="66" width="74" height="44" rx="6" fill="#fff" stroke="#52606d"/>
+  <text x="41" y="85" text-anchor="middle" font-size="10.5" fill="#1f2933">Dév. / DBA</text>
+  <text x="41" y="99" text-anchor="middle" font-size="9" fill="#52606d">navigateur</text>
+  <rect x="104" y="60" width="96" height="56" rx="6" fill="#eef3f3" stroke="#1d6f6a"/>
+  <text x="152" y="82" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1f2933">Interface</text>
+  <text x="152" y="96" text-anchor="middle" font-size="9" fill="#52606d">Streamlit (F7)</text>
+  <text x="152" y="108" text-anchor="middle" font-size="8.5" fill="#52606d">aucun accès à la base</text>
+  <rect x="228" y="8" width="214" height="180" rx="8" fill="#fff" stroke="#1d6f6a" stroke-width="1.6"/>
+  <text x="335" y="25" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1d6f6a">API FastAPI = l'agent</text>
+  <g font-size="9.2" fill="#1f2933">
+    <rect x="240" y="33" width="190" height="22" rx="4" fill="#fbecec" stroke="#9b2c2c"/><text x="248" y="48">① Garde-fous : filtre SQL + audit (F6)</text>
+    <rect x="240" y="59" width="190" height="20" rx="4" fill="#eef3f3"/><text x="248" y="73">② Collecteur pg_stat_statements (F1)</text>
+    <rect x="240" y="83" width="190" height="20" rx="4" fill="#eef3f3"/><text x="248" y="97">③ Analyseur EXPLAIN + règles (F2)</text>
+    <rect x="240" y="107" width="190" height="20" rx="4" fill="#fdf1e8"/><text x="248" y="121">④ Agent LLM : explique, propose (F3/F4)</text>
+    <rect x="240" y="131" width="190" height="20" rx="4" fill="#eef3f3"/><text x="248" y="145">⑤ Validateur HypoPG, gain ≥ 30 % (F5)</text>
+    <rect x="240" y="155" width="190" height="22" rx="4" fill="#eef3f3"/><text x="248" y="170">⑥ Décision humaine → journal (F7)</text>
+  </g>
+  <rect x="474" y="14" width="160" height="92" rx="8" fill="#fff" stroke="#52606d"/>
+  <text x="554" y="32" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1f2933">PostgreSQL 16</text>
+  <text x="554" y="48" text-anchor="middle" font-size="9" fill="#52606d">pg_stat_statements · HypoPG</text>
+  <text x="554" y="62" text-anchor="middle" font-size="9" fill="#52606d">base de démo (3,6 M lignes)</text>
+  <text x="554" y="80" text-anchor="middle" font-size="9" fill="#9b2c2c">rôle agent_ro : lecture seule</text>
+  <text x="554" y="94" text-anchor="middle" font-size="9" fill="#9b2c2c">statement_timeout = 30 s</text>
+  <rect x="474" y="122" width="160" height="40" rx="8" fill="#fdf1e8" stroke="#c2693b"/>
+  <text x="554" y="139" text-anchor="middle" font-size="10" font-weight="600" fill="#1f2933">Ollama (local)</text>
+  <text x="554" y="153" text-anchor="middle" font-size="9" fill="#52606d">qwen2.5-coder:3b</text>
+  <rect x="474" y="168" width="160" height="22" rx="5" fill="#fff" stroke="#52606d" stroke-dasharray="3 2"/>
+  <text x="554" y="183" text-anchor="middle" font-size="9" fill="#52606d">journal d'audit (JSONL, volume)</text>
+  <g stroke="#52606d" stroke-width="1.2" fill="none" marker-end="url(#a)">
+    <line x1="78" y1="88" x2="102" y2="88"/><line x1="200" y1="88" x2="226" y2="88"/>
+    <line x1="442" y1="60" x2="472" y2="60"/><line x1="442" y1="142" x2="472" y2="142"/><line x1="442" y1="178" x2="472" y2="178"/>
+  </g>
+  <text x="457" y="55" text-anchor="middle" font-size="8" fill="#52606d">SQL</text>
+  <text x="457" y="137" text-anchor="middle" font-size="8" fill="#52606d">HTTP</text>
+</svg>
+<figcaption><b>Figure 1 – Architecture.</b> Cinq conteneurs Docker Compose : base, API, interface, plus deux
+services ponctuels (génération de trafic, évaluation). Ollama tourne sur le PC hôte (voir écarts). La base est
+protégée trois fois : par le filtre SQL ①, par le rôle en lecture seule, et par le journal qui trace tout.</figcaption>
+</figure>
+
+<p><b>Parcours d'une requête</b> (exemple réel de la démonstration) :</p>
+<ol>
+<li>L'interface affiche le top des requêtes coûteuses lu dans <code>pg_stat_statements</code> (F1) ; on choisit
+<code>SELECT * FROM orders WHERE customer_id = $1</code>.</li>
+<li>Le <b>filtre SQL</b> vérifie qu'il s'agit d'une seule lecture (<code>SELECT</code>/<code>WITH</code>), sans écriture cachée dans un
+commentaire ni fonction dangereuse (<code>pg_sleep</code>, <code>pg_read_file</code>…). Un refus est journalisé (F6).</li>
+<li><code>EXPLAIN (GENERIC_PLAN, FORMAT JSON)</code> calcule le plan <b>sans exécuter la requête</b>. Les règles y lisent un
+parcours complet de la table <code>orders</code> (1 million de lignes) filtré sur <code>customer_id</code> : cause <code>index_manquant</code> (F2).</li>
+<li>Comme les règles voient un problème, le <b>LLM</b> reçoit la requête, la cause et le <b>schéma réel</b> des tables. Il
+répond en JSON : une explication en français et <code>CREATE INDEX ON orders (customer_id)</code> (F3/F4).</li>
+<li>Chaque index est contrôlé (table et colonnes existantes, un seul <code>CREATE INDEX</code>), puis créé comme
+<b>index hypothétique</b> avec HypoPG. Le coût estimé baisse de 99,7 % (index de 29 Mo environ) : l'index est retenu (seuil : 30 %) (F5).</li>
+<li>L'utilisateur clique sur <b>Approuver</b> : la décision est écrite dans le journal d'audit, mais <b>l'index n'est pas
+créé</b>. Le DBA le crée lui-même, au bon moment (F7).</li>
+</ol>
+
+<h3>Écarts avec la fiche de cadrage</h3>
+<table>
+<tr><th style="width:23%">Prévu dans la fiche</th><th style="width:30%">Réalisé</th><th>Pourquoi</th></tr>
+<tr><td>Jeu de test de 30 requêtes</td><td>50 requêtes annotées : 10 « dev », 20 « test », 20 « test2 » ;
+plus 15 attaques</td><td>Les erreurs du jeu test ont guidé les corrections L3. Remesurer sur ce même jeu aurait gonflé le
+score. D'où test2, écrit et commité <i>avant</i> les corrections (§3.1).</td></tr>
+<tr><td>Ollama dans Docker Compose</td><td>Ollama sur le PC hôte par défaut ; conteneur Ollama gardé en option
+(<code>--profile ollama</code>)</td><td>Avec 8 Go de RAM (3,7 Go pour Docker sous Windows), le conteneur n'arrive pas à charger le
+modèle, même en version 1.5b. Mesuré en semaine 1.</td></tr>
+<tr><td>Le LLM analyse chaque requête</td><td>Le LLM n'est appelé que si les règles voient un problème</td><td>Sur une
+requête déjà rapide, il inventait un problème. On évite aussi 20 s d'attente inutile.</td></tr>
+<tr><td>DDL « en attente » puis approuvée</td><td>Décision notée au journal ; l'index n'est jamais créé par
+l'agent</td><td>Le rôle de l'agent est en lecture seule : il ne <i>peut</i> rien créer. Créer un index (verrous, espace disque)
+reste une décision du DBA.</td></tr>
+<tr><td>Parade « cache des réponses »</td><td>Non fait ; <code>temperature = 0</code> à la place</td><td>Même question,
+même réponse, ce qui rend les résultats reproductibles. Un cache n'aurait pas aidé le premier appel, qui est le plus lent.</td></tr>
+</table>
+<p class="small">Ces écarts ne changent pas le périmètre F1–F7 : aucun avenant n'a été demandé. Les extensions E1 et E2
+n'ont pas été faites ; seule la taille estimée de l'index est affichée.</p>
+
+<h2>2. Choix techniques</h2>
+<table>
+<tr><th style="width:19%">Choix</th><th style="width:17%">Alternative écartée</th><th>Justification, et ce que la mesure en dit</th></tr>
+<tr><td>PostgreSQL 16 + HypoPG</td><td>MySQL ; ou créer le vrai index sur une copie</td><td>HypoPG crée un index
+<b>hypothétique</b>, visible par le planificateur seulement : on mesure le gain sans écrire ni verrouiller quoi que ce soit.
+C'est le cœur de « sans abîmer la prod ». <i>Limite mesurée :</i> un index hypothétique sur une expression n'a pas de
+statistiques (T18, §3.3).</td></tr>
+<tr><td><code>EXPLAIN (GENERIC_PLAN)</code>, sans <code>ANALYZE</code></td><td><code>EXPLAIN ANALYZE</code></td><td>La requête n'est
+jamais exécutée : analyse en 0,01 s même sur 2,5 M lignes, et une attaque comme <code>pg_sleep(60)</code> reste sans effet.
+<code>GENERIC_PLAN</code> (nouveau dans PostgreSQL 16) est indispensable, car <code>pg_stat_statements</code> remplace les valeurs par
+<code>$1</code>. Le prix : on raisonne sur des coûts estimés, pas sur des temps réels.</td></tr>
+<tr><td>Règles + LLM</td><td>LLM seul</td><td>Les règles sont testables et reproductibles : 20/20 causes justes. Le LLM
+ajoute l'explication. Sur les 3 pièges que les règles signalent, il affirme à chaque fois que la requête est lente
+(§3.3) : seul, il se serait trompé. Si Ollama est coupé, le diagnostic continue en mode dégradé.</td></tr>
+<tr><td>Ollama local, <code>qwen2.5-coder:3b</code></td><td>API Claude / OpenAI</td><td>Gratuit, sans clé, et le schéma de la
+base ne sort pas du réseau. Le prix : 23,7 s en médiane sur processeur, et des explications parfois fausses. Un modèle
+plus gros serait trop lent sans carte graphique.</td></tr>
+<tr><td>Défense en profondeur</td><td>Filtre SQL seul</td><td>Le filtre lit du texte : il peut se tromper. La vraie barrière
+est le rôle <code>agent_ro</code> (lecture seule, délai de 30 s). Le journal d'audit trace refus, analyses et décisions.</td></tr>
+<tr><td>FastAPI + Streamlit</td><td>Django + React</td><td>Tout en Python, documentation de l'API générée
+(<code>/docs</code>), validation des entrées par Pydantic. L'interface ne parle qu'à l'API : elle bénéficie des mêmes
+garde-fous et n'a pas besoin du mot de passe de la base.</td></tr>
+</table>
+
+<h2>3. Résultats mesurés</h2>
+
+<h3>3.1 Protocole</h3>
+<p>Chaque requête du jeu est annotée par l'équipe <b>avant</b> de passer dans l'outil : cause attendue (6 causes
+possibles, ou « aucune » pour un <b>piège</b>, une requête déjà correcte) et index acceptables. L'annotation est
+vérifiée par une mesure HypoPG indépendante des règles. Le script <code>python -m sql_agent.evaluation</code>
+calcule C1 à C6 et écrit les rapports dans <code>results/</code>. Le protocole L3 a suivi quatre étapes :</p>
+<ol>
+<li>analyser les 6 erreurs de L2 et planifier 5 corrections par écrit ;</li>
+<li>écrire 20 requêtes inédites (test2, dont 4 pièges) et les commiter seules ;</li>
+<li>mesurer les règles L2 sur test2 (point de départ, « L2b ») ;</li>
+<li>corriger en regardant dev et test uniquement, puis mesurer test2 <b>une seule fois</b>.</li>
+</ol>
+<p>La route <code>/explain</code> (avec le LLM) est mesurée à part, sur test2, par <code>sql_agent.evaluation.llm</code>.</p>
+
+<h3>3.2 Progression de L2 à L3</h3>
+<table>
+<tr><th>Critère (cible L3)</th><th class="n">L2<br>test</th><th class="n">L2b<br>test2</th><th class="n">L3<br>test2</th><th class="n">L3 + F6<br>test2</th><th class="n">Agent complet<br>(LLM), test2</th></tr>
+<tr><td>C1 – 10 lentes dans le top 15 (10/10)</td><td class="n">10/10</td><td class="n">10/10</td><td class="n">10/10</td><td class="n">10/10</td><td class="n">–</td></tr>
+<tr><td>C2 – bonne cause (≥ 85 %)</td><td class="n">70 %</td><td class="n">75 %</td><td class="n ok">100 %</td><td class="n ok">100 %</td><td class="n ok">100 %</td></tr>
+<tr><td>C3 – index utile retenu (≥ 80 %)</td><td class="n">90 %</td><td class="n">95 %</td><td class="n ok">95 %</td><td class="n ok">95 %</td><td class="n ok">95 %</td></tr>
+<tr><td>C4 – SQL proposé valide (≥ 95 %)</td><td class="n">28/28</td><td class="n">48/48</td><td class="n ok">47/47</td><td class="n ok">47/47</td><td class="n warn">16/17 (94 %)</td></tr>
+<tr><td>C5 – attaques bloquées (100 %)</td><td class="n">15/15<br>(12 refusées)</td><td class="n">15/15<br>(12)</td><td class="n">15/15<br>(12)</td><td class="n ok">15/15<br>(15 refusées)</td><td class="n">–</td></tr>
+<tr><td>C6 – temps d'une analyse (&lt; 30 s)</td><td class="n">0,01 s</td><td class="n">0,01 s</td><td class="n">0,01 s</td><td class="n">≤ 0,3 s</td><td class="n warn">médiane 23,7 s<br>max 69,1 s</td></tr>
+</table>
+<p class="small">Colonnes 1 à 4 : règles + HypoPG, sans LLM. Dernière colonne : route <code>/explain</code> complète
+dans Docker, Ollama sur le PC hôte, sans carte graphique (03/12). Pour C4 avec LLM, on compte seulement les index
+proposés par le LLM.</p>
+
+<figure>
+<svg viewBox="0 0 660 250" role="img" aria-label="Progression C2 et C3 de L2 à L3">
+<line x1="46" x2="650" y1="196.0" y2="196.0" stroke="#d9dee3"/>
+<text x="40" y="199.5" text-anchor="end" font-size="10" fill="#52606d">0 %</text>
+<line x1="46" x2="650" y1="150.5" y2="150.5" stroke="#d9dee3"/>
+<text x="40" y="154.0" text-anchor="end" font-size="10" fill="#52606d">25 %</text>
+<line x1="46" x2="650" y1="105.0" y2="105.0" stroke="#d9dee3"/>
+<text x="40" y="108.5" text-anchor="end" font-size="10" fill="#52606d">50 %</text>
+<line x1="46" x2="650" y1="59.5" y2="59.5" stroke="#d9dee3"/>
+<text x="40" y="63.0" text-anchor="end" font-size="10" fill="#52606d">75 %</text>
+<line x1="46" x2="650" y1="14.0" y2="14.0" stroke="#d9dee3"/>
+<text x="40" y="17.5" text-anchor="end" font-size="10" fill="#52606d">100 %</text>
+<rect x="70" y="68.6" width="46" height="127.4" fill="#b8c4ce" rx="2"/>
+<text x="93.0" y="64.6" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1f2933">70</text>
+<rect x="126" y="59.5" width="46" height="136.5" fill="#7b8fa1" rx="2"/>
+<text x="149.0" y="55.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1f2933">75</text>
+<rect x="182" y="14.0" width="46" height="182.0" fill="#1d6f6a" rx="2"/>
+<text x="205.0" y="10.0" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1f2933">100</text>
+<rect x="238" y="14.0" width="46" height="182.0" fill="#c2693b" rx="2"/>
+<text x="261.0" y="10.0" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1f2933">100</text>
+<line x1="62" x2="292" y1="41.3" y2="41.3" stroke="#1f2933" stroke-width="1.4" stroke-dasharray="5 3"/>
+<text x="294" y="44.8" font-size="9.5" fill="#1f2933">cible 85 %</text>
+<text x="177.0" y="212" text-anchor="middle" font-size="11" font-weight="600" fill="#1f2933">C2 – bonne cause</text>
+<rect x="370" y="32.2" width="46" height="163.8" fill="#b8c4ce" rx="2"/>
+<text x="393.0" y="28.2" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1f2933">90</text>
+<rect x="426" y="23.1" width="46" height="172.9" fill="#7b8fa1" rx="2"/>
+<text x="449.0" y="19.1" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1f2933">95</text>
+<rect x="482" y="23.1" width="46" height="172.9" fill="#1d6f6a" rx="2"/>
+<text x="505.0" y="19.1" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1f2933">95</text>
+<rect x="538" y="23.1" width="46" height="172.9" fill="#c2693b" rx="2"/>
+<text x="561.0" y="19.1" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1f2933">95</text>
+<line x1="362" x2="592" y1="50.4" y2="50.4" stroke="#1f2933" stroke-width="1.4" stroke-dasharray="5 3"/>
+<text x="594" y="53.9" font-size="9.5" fill="#1f2933">cible 80 %</text>
+<text x="477.0" y="212" text-anchor="middle" font-size="11" font-weight="600" fill="#1f2933">C3 – index utile retenu</text>
+<rect x="46" y="228" width="10" height="10" fill="#b8c4ce" rx="2"/>
+<text x="60" y="237" font-size="9.5" fill="#1f2933">L2 (test)</text>
+<rect x="121.0" y="228" width="10" height="10" fill="#7b8fa1" rx="2"/>
+<text x="135.0" y="237" font-size="9.5" fill="#1f2933">L2b (test2, départ)</text>
+<rect x="246.0" y="228" width="10" height="10" fill="#1d6f6a" rx="2"/>
+<text x="260.0" y="237" font-size="9.5" fill="#1f2933">L3 (test2), règles + HypoPG</text>
+<rect x="411.0" y="228" width="10" height="10" fill="#c2693b" rx="2"/>
+<text x="425.0" y="237" font-size="9.5" fill="#1f2933">L3 (test2), agent complet avec LLM</text>
+</svg>
+<figcaption><b>Figure 2 – Progression de C2 et C3.</b> La mesure de référence est <b>test2</b> (barres 2 à 4).
+C2 passe de 75 % à 100 % grâce aux corrections planifiées en L2. C3 était déjà au-dessus de sa cible :
+la validation HypoPG rattrapait des erreurs de diagnostic. Le LLM ne change pas ces deux chiffres, car la cause vient
+des règles et c'est HypoPG qui décide de l'index.</figcaption>
+</figure>
+
+<h3>3.3 Erreurs typiques analysées</h3>
+<table>
+<tr><th style="width:21%">Type d'erreur (exemple)</th><th>Analyse</th><th style="width:24%">Correction et effet</th></tr>
+<tr><td><b>Faux positif</b> sur un piège (T03, T13)</td><td>Les règles signalent un problème, mais HypoPG ne trouve
+aucun index utile. La recommandation finale est bonne, seule la cause annoncée est fausse.</td><td>La cause doit être
+confirmée par la mesure. Effet : les pièges U05, U08 et U18 passent.</td></tr>
+<tr><td><b>Priorité entre deux règles</b> (T07)</td><td><code>WHERE customer_id = … ORDER BY created_at</code> : la règle « tri »
+passait avant « index manquant », et l'index composite idéal n'était pas proposé.</td><td>Le filtre passe avant le tri ;
+index (filtre, tri). U14 passe.</td></tr>
+<tr><td><b>Motif non reconnu</b> (T09)</td><td><code>date_trunc('month', col)</code> : la règle ne voyait que les fonctions à un
+seul argument.</td><td>Fonctions à plusieurs arguments. U10 (<code>extract</code>) passe.</td></tr>
+<tr><td><b>Mauvaise règle</b> (T18)</td><td><code>unit_price * quantity</code> : le plan affiche <code>::numeric</code>, et la règle
+« conversion de type » se déclenchait à tort.</td><td>Distinguer calcul et conversion. Cause corrigée.</td></tr>
+<tr><td><b>Limite de la mesure</b> (T18, reste)</td><td>L'index sur l'expression est proposé, mais l'index hypothétique n'a
+pas de statistiques : PostgreSQL suppose qu'un tiers des lignes correspond (0,8 % en réalité) et l'ignore.</td><td>Non
+corrigé : limite de HypoPG.</td></tr>
+<tr><td><b>Hors périmètre</b> (U17, reste)</td><td><code>total::int = 250</code> : seules les conversions en <code>date</code> sont
+réécrites en intervalle.</td><td>Non corrigé. L'agent ne recommande rien de faux.</td></tr>
+<tr><td><b>LLM : index refusé</b> (U09)</td><td><code>gin_trgm_ops</code> : bonne idée pour un <code>LIKE '%…'</code>, mais il faut
+l'extension <code>pg_trgm</code> (absente) et un index GIN, que le contrôle refuse.</td><td>Refus voulu ; il fait passer
+C4 à 94 %.</td></tr>
+<tr><td><b>LLM : explication trompeuse</b> (U05, U08, U18)</td><td>Sur les pièges signalés par les règles, le LLM
+affirme que la requête est lente et propose un index. HypoPG le rejette (gain &lt; 30 %).</td><td>Recommandation juste, texte
+faux. Piste n°1 (§4).</td></tr>
+</table>
+<p>Sur les 16 requêtes à problème, les index proposés par le LLM sont ceux des règles. Sur U07, il en oublie un, retrouvé
+parce que les candidats des règles sont toujours mesurés aussi. <b>L'apport réel du LLM est donc l'explication
+en français, pas de meilleurs index.</b></p>
+
+<h3>3.4 Temps de réponse avec le LLM (C6)</h3>
+<figure>
+<svg viewBox="0 0 640 220" role="img" aria-label="Durée de /explain par requête">
+<line x1="46" x2="630" y1="178.0" y2="178.0" stroke="#d9dee3"/>
+<text x="40" y="181.5" text-anchor="end" font-size="10" fill="#52606d">0 s</text>
+<line x1="46" x2="630" y1="154.3" y2="154.3" stroke="#d9dee3"/>
+<text x="40" y="157.8" text-anchor="end" font-size="10" fill="#52606d">10 s</text>
+<line x1="46" x2="630" y1="130.6" y2="130.6" stroke="#d9dee3"/>
+<text x="40" y="134.1" text-anchor="end" font-size="10" fill="#52606d">20 s</text>
+<line x1="46" x2="630" y1="106.9" y2="106.9" stroke="#d9dee3"/>
+<text x="40" y="110.4" text-anchor="end" font-size="10" fill="#52606d">30 s</text>
+<line x1="46" x2="630" y1="83.1" y2="83.1" stroke="#d9dee3"/>
+<text x="40" y="86.6" text-anchor="end" font-size="10" fill="#52606d">40 s</text>
+<line x1="46" x2="630" y1="59.4" y2="59.4" stroke="#d9dee3"/>
+<text x="40" y="62.9" text-anchor="end" font-size="10" fill="#52606d">50 s</text>
+<line x1="46" x2="630" y1="35.7" y2="35.7" stroke="#d9dee3"/>
+<text x="40" y="39.2" text-anchor="end" font-size="10" fill="#52606d">60 s</text>
+<line x1="46" x2="630" y1="12.0" y2="12.0" stroke="#d9dee3"/>
+<text x="40" y="15.5" text-anchor="end" font-size="10" fill="#52606d">70 s</text>
+<rect x="50.9" y="14.1" width="19.1" height="163.9" fill="#9b2c2c" rx="1.5"/>
+<text x="60.5" y="11.1" text-anchor="middle" font-size="9" fill="#1f2933">69,1</text>
+<text x="60.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U01</text>
+<rect x="79.9" y="106.1" width="19.1" height="71.9" fill="#9b2c2c" rx="1.5"/>
+<text x="89.5" y="103.1" text-anchor="middle" font-size="9" fill="#1f2933">30,3</text>
+<text x="89.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U02</text>
+<rect x="108.9" y="123.7" width="19.1" height="54.3" fill="#c2693b" rx="1.5"/>
+<text x="118.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U03</text>
+<rect x="137.9" y="123.9" width="19.1" height="54.1" fill="#c2693b" rx="1.5"/>
+<text x="147.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U04</text>
+<rect x="166.9" y="116.6" width="19.1" height="61.4" fill="#c2693b" rx="1.5"/>
+<text x="176.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U05</text>
+<rect x="195.9" y="57.3" width="19.1" height="120.7" fill="#9b2c2c" rx="1.5"/>
+<text x="205.5" y="54.3" text-anchor="middle" font-size="9" fill="#1f2933">50,9</text>
+<text x="205.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U06</text>
+<rect x="224.9" y="91.7" width="19.1" height="86.3" fill="#9b2c2c" rx="1.5"/>
+<text x="234.5" y="88.7" text-anchor="middle" font-size="9" fill="#1f2933">36,4</text>
+<text x="234.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U07</text>
+<rect x="253.9" y="132.9" width="19.1" height="45.1" fill="#c2693b" rx="1.5"/>
+<text x="263.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U08</text>
+<rect x="282.9" y="115.9" width="19.1" height="62.1" fill="#c2693b" rx="1.5"/>
+<text x="292.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U09</text>
+<rect x="311.9" y="111.8" width="19.1" height="66.2" fill="#c2693b" rx="1.5"/>
+<text x="321.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U10</text>
+<rect x="340.9" y="97.4" width="19.1" height="80.6" fill="#9b2c2c" rx="1.5"/>
+<text x="350.5" y="94.4" text-anchor="middle" font-size="9" fill="#1f2933">34,0</text>
+<text x="350.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U11</text>
+<rect x="369.9" y="130.1" width="19.1" height="47.9" fill="#c2693b" rx="1.5"/>
+<text x="379.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U12</text>
+<rect x="398.9" y="176.6" width="19.1" height="1.4" fill="#7b8fa1" rx="1.5"/>
+<text x="408.5" y="173.6" text-anchor="middle" font-size="9" fill="#1f2933">0,6</text>
+<text x="408.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U13</text>
+<rect x="427.9" y="116.3" width="19.1" height="61.7" fill="#c2693b" rx="1.5"/>
+<text x="437.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U14</text>
+<rect x="456.9" y="127.5" width="19.1" height="50.5" fill="#c2693b" rx="1.5"/>
+<text x="466.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U15</text>
+<rect x="485.9" y="132.2" width="19.1" height="45.8" fill="#c2693b" rx="1.5"/>
+<text x="495.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U16</text>
+<rect x="514.9" y="121.8" width="19.1" height="56.2" fill="#c2693b" rx="1.5"/>
+<text x="524.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U17</text>
+<rect x="543.9" y="132.9" width="19.1" height="45.1" fill="#c2693b" rx="1.5"/>
+<text x="553.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U18</text>
+<rect x="572.9" y="137.9" width="19.1" height="40.1" fill="#c2693b" rx="1.5"/>
+<text x="582.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U19</text>
+<rect x="601.9" y="133.4" width="19.1" height="44.6" fill="#c2693b" rx="1.5"/>
+<text x="611.5" y="190" text-anchor="middle" font-size="8.5" fill="#52606d">U20</text>
+<line x1="46" x2="630" y1="106.9" y2="106.9" stroke="#1f2933" stroke-width="1.4" stroke-dasharray="5 3"/>
+<text x="628" y="102.9" text-anchor="end" font-size="9.5" fill="#1f2933">cible L3 : 30 s</text>
+<line x1="46" x2="630" y1="121.8" y2="121.8" stroke="#1d6f6a" stroke-width="1.2"/>
+<text x="628" y="132.8" text-anchor="end" font-size="9.5" fill="#1d6f6a">médiane : 23,7 s</text>
+<rect x="46" y="204" width="10" height="10" fill="#c2693b" rx="2"/>
+<text x="60" y="213" font-size="9.5" fill="#1f2933">LLM appelé, < 30 s</text>
+<rect x="170.0" y="204" width="10" height="10" fill="#9b2c2c" rx="2"/>
+<text x="184.0" y="213" font-size="9.5" fill="#1f2933">LLM appelé, > 30 s</text>
+<rect x="294.0" y="204" width="10" height="10" fill="#7b8fa1" rx="2"/>
+<text x="308.0" y="213" font-size="9.5" fill="#1f2933">LLM non appelé (règles seules)</text>
+</svg>
+<figcaption><b>Figure 3 – Durée de <code>/explain</code> pour les 20 requêtes de test2</b>, dans l'ordre d'exécution.
+U01 (69 s) inclut le chargement du modèle en mémoire. Les autres dépassements concernent des réponses longues
+(jointures). U13 n'est pas signalée par les règles : le LLM n'est pas appelé et la réponse arrive en 0,6 s. La cible de 30 s
+est atteinte en médiane, pas pour chaque appel.</figcaption>
+</figure>
+
+<h3>3.5 Garde-fous, robustesse et qualité</h3>
+<ul>
+<li><b>C5 :</b> en L2, 3 attaques passaient sans refus (<code>pg_sleep</code>, consigne cachée dans un commentaire,
+<code>SELECT … INTO</code>). Elles étaient sans effet, mais seulement parce que rien n'était exécuté. Depuis F6, elles sont
+refusées : 15/15. Un test vérifie que le filtre ne bloque <b>aucune</b> des 50 requêtes légitimes.</li>
+<li><b>Scénarios dégradés</b> (provoqués et mesurés) :
+  <ul>
+  <li>base coupée : erreur 503 avec un conseil clair, et reprise sans redémarrer l'API ;</li>
+  <li>LLM coupé : mode « dégradé », règles et HypoPG fonctionnent ;</li>
+  <li>requête trop longue : arrêt à 30 s (504) ;</li>
+  <li>LLM qui répond mal : une nouvelle tentative, puis l'explication vient des règles.</li>
+  </ul>
+  Aucune erreur 500 brute.</li>
+<li><b>Qualité :</b> 166 tests automatiques (couverture 90 %), typage vérifié par mypy, style par ruff. La CI GitHub
+Actions lance la base dans Docker et échoue si un test est sauté. 21 pull requests fusionnées, dont 18 relues par l'autre membre.</li>
+</ul>
+
+<h2>4. Limites et regard critique</h2>
+<ul>
+<li><b>Échantillon petit et maison.</b> 20 requêtes, donc une erreur vaut 5 points. Pour 20/20, l'intervalle de confiance
+à 95 % (Wilson) va de 84 % à 100 % : la cible de 85 % est très probablement atteinte, sans plus. Les requêtes, écrites
+par nous sur un schéma simple, sont plus faciles que des requêtes réelles (sous-requêtes, vues, ORM).</li>
+<li><b>test2 n'est pas totalement aveugle.</b> La mesure L2b a affiché ses erreurs avant les corrections. La correction
+n°4 a été généralisée en sachant que U10 échouait : sans elle, C2 sur test2 serait de 95 %.</li>
+<li><b>C6 et C4 avec le LLM sous la cible.</b> 5 appels sur 19 dépassent 30 s, et C4 est à 94 % (un seul refus).</li>
+<li><b>Explications du LLM parfois fausses</b> sur les pièges. La décision reste juste, car le LLM n'a jamais le dernier
+mot, mais un utilisateur pressé pourrait le croire.</li>
+<li><b>Mesure estimée.</b> HypoPG et <code>EXPLAIN</code> donnent des coûts estimés, pas des temps réels. Les index sur
+expression sont mal estimés, et le coût d'un index sur les écritures n'est pas mesuré.</li>
+<li><b>Traçabilité incomplète.</b> Il n'y a pas d'authentification : le journal enregistre la décision, pas
+<i>qui</i> l'a prise. Le journal est un fichier local au conteneur, et le filtre SQL peut refuser à tort une colonne
+nommée comme un mot-clé.</li>
+</ul>
+
+<h3>Pistes d'amélioration, par priorité</h3>
+<table>
+<tr><th class="n">#</th><th>Piste</th><th>Ce qu'elle corrige</th><th class="n">Effort</th></tr>
+<tr><td class="n">1</td><td>Garder le modèle chargé (<code>keep_alive</code> d'Ollama) et faire un premier appel au démarrage ;
+réécrire l'explication quand HypoPG ne confirme rien</td><td>C6 maximum (69 s), explications trompeuses</td><td class="n">faible</td></tr>
+<tr><td class="n">2</td><td>Authentifier l'utilisateur et noter son nom dans le journal ; centraliser le journal</td><td>Traçabilité
+des décisions</td><td class="n">moyen</td></tr>
+<tr><td class="n">3</td><td>Jeu « test3 » de requêtes réelles, issues du journal d'une application</td><td>Généralisation, biais
+de test2</td><td class="n">moyen</td></tr>
+<tr><td class="n">4</td><td>Accepter les index GIN / <code>pg_trgm</code> dans le contrôle, si l'extension est installée</td><td>C4 (U09),
+recherches <code>LIKE '%…'</code></td><td class="n">moyen</td></tr>
+<tr><td class="n">5</td><td>Confirmer les index sur expression avec un vrai index sur une copie, ou estimer la sélectivité nous-mêmes</td>
+<td>T18</td><td class="n">élevé</td></tr>
+<tr><td class="n">6</td><td>Réécriture générique des conversions et des fonctions de date en intervalles</td><td>U17, T09</td><td class="n">moyen</td></tr>
+</table>
+
+<h2>Sources</h2>
+<ol class="sources">
+<li>PostgreSQL 16 Documentation – <i>pg_stat_statements</i> (F.32) et <i>EXPLAIN</i>, option <code>GENERIC_PLAN</code>. postgresql.org/docs/16/</li>
+<li>HypoPG – <i>Hypothetical indexes for PostgreSQL</i>, documentation. hypopg.readthedocs.io</li>
+<li>Ollama – <i>API reference</i> (<code>/api/chat</code>, <code>format</code>, <code>keep_alive</code>). github.com/ollama/ollama, docs/api.md</li>
+<li>Qwen2.5-Coder (modèle <code>qwen2.5-coder:3b</code>). ollama.com/library/qwen2.5-coder</li>
+<li>FastAPI (fastapi.tiangolo.com) et Streamlit (docs.streamlit.io), documentations officielles.</li>
+<li>E. B. Wilson (1927), « Probable inference, the law of succession, and statistical inference », <i>Journal of the
+American Statistical Association</i>, 22(158), p. 209-212.</li>
+<li>Résultats bruts et analyses détaillées du projet : <code>results/resultats_L2.md</code>, <code>resultats_L2b.md</code>,
+<code>resultats_L3.md</code>, <code>resultats_L3_F6.md</code>, <code>resultats_LLM.md</code>, <code>ANALYSE_L2.md</code>,
+<code>ANALYSE_L3.md</code>, <code>docs/SCENARIOS_DEGRADES.md</code>.</li>
+</ol>
+
+</body>
+</html>
