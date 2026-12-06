@@ -10,7 +10,8 @@ cause à partir du plan `EXPLAIN`, propose des index et **les teste sans les cr�
 hypothétiques HypoPG). Il ne modifie jamais la base : toute création d'index reste une
 recommandation qu'un humain doit valider.
 
-Documents de référence : [fiche de cadrage](docs/FICHE_CADRAGE.md) ·
+Documents de référence : **[compte rendu (PDF, 5 pages)](docs/compte_rendu/COMPTE_RENDU.pdf)** ·
+[fiche de cadrage](docs/FICHE_CADRAGE.md) ·
 [feuille de route](docs/FEUILLE_DE_ROUTE.md) · [résultats L3](results/resultats_L3.md) ·
 [analyse L3](results/ANALYSE_L3.md) · [scénarios dégradés](docs/SCENARIOS_DEGRADES.md)
 
@@ -240,5 +241,5 @@ src/sql_agent/
 └── config.py     configuration (variables d'environnement)
 tests/            tests unitaires et d'intégration
 results/          rapports d'évaluation L2 / L3 et leurs analyses
-docs/             cadrage, feuille de route, fiches de suivi, scénarios dégradés
+docs/             compte rendu, cadrage, feuille de route, fiches de suivi, scénarios dégradés
 ```
