@@ -110,7 +110,9 @@ Pour tout arrêter : `lancer.bat -Arreter`. Sans préchargement : `lancer.bat -S
 
 > Installer Docker Desktop : https://www.docker.com/products/docker-desktop/ (garder
 > « Use WSL 2 », redémarrer si demandé, ouvrir Docker Desktop une première fois). Si la commande
-> `docker` n'est pas reconnue juste après l'installation, il faut fermer et rouvrir PowerShell.
+> `docker` n'est pas reconnue juste après l'installation, il faut fermer et rouvrir PowerShell
+> (ou fermer **complètement** VS Code si on utilise son terminal), et ne pas utiliser le Docker
+> d'Ubuntu/WSL.
 
 Les commandes ci-dessous font la même chose à la main (et marchent aussi sous Linux et macOS).
 

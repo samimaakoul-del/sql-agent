@@ -5,10 +5,10 @@
 | Équipe | Ahmed Sami Maakoul, Youssef Agoub |
 | Période | 29/11/2026 (après la fiche S2) → 06/12/2026 |
 | Dépôt | https://github.com/samimaakoul-del/sql-agent (état de `main` : `ba57cdc`) |
-| Soutenance | ✏️ le __/__ à __h__ |
+| Soutenance | lundi 14/12/2026 à ✏️ __h__ |
 
-> ⚠️ **À compléter avant de rendre** : les lignes marquées ✏️ (date de soutenance, test sur machine
-> vierge, partie personnelle de Youssef en §5).
+> ⚠️ **À compléter avant de rendre** : les lignes marquées ✏️ (heure de la soutenance, répétition,
+> partie personnelle de Youssef en §5).
 
 ---
 
@@ -31,7 +31,7 @@ membre relue par l'autre, puis README, compte rendu, diapositives et test sur ma
 | Compte rendu (6 pages max) | les deux | 48 h avant | ✅ le 06/12 (5 pages) | PR #23, `docs/compte_rendu/COMPTE_RENDU.pdf` |
 | Diapositives + notes d'orateur minutées | les deux | 48 h avant | ✅ le 06/12 | PR #24, `docs/soutenance/` |
 | Répétition chronométrée (12 min + 8 min) | les deux | avant la soutenance | ✏️ faite le __/__ : durée mesurée __ min | — |
-| Test sur machine vierge (`git clone` + `docker compose up`) | les deux | 48 h avant | ✏️ fait le __/__ sur le PC de ____ : réussi / problème : ____ | — |
+| Test sur machine vierge (`git clone` + `docker compose up`) | les deux | 48 h avant | ✅ le 09/12 sur le PC de Youssef (16 Go de RAM, option A : LLM dans Docker), lancé avec `lancer.bat` : interface, base et LLM joignables, démo complète OK ; évaluation relancée : C5 = 15/15 refusées, base intacte | capture de l'interface et sortie de l'évaluation |
 | Extension bonus E1 (langage naturel → SQL) | – | si MVP complet | ❌ non faite (choix : priorité à la mesure et aux livrables) | — |
 
 **En plus du prévu** : correctif de la réécriture des dates (`cb40a3f`, PR #18, trouvé pendant les
@@ -105,6 +105,7 @@ requêtes inédites dont 4 pièges, écrites et commitées avant les corrections
 | Commandes PowerShell mal comprises (variable tapée comme une commande, service introuvable) | 30/11 | ✅ le 30/11 (explications) |
 | PR #21 fusionnée sans la route `/decision` | 03/12 | ✅ le 03/12 (PR #22) |
 | Ollama trop lent dans Docker avec 8 Go de RAM (connu depuis la semaine 1) | 16/11 | ✅ contourné : Ollama sur le PC hôte (option B), conteneur gardé en option |
+| Test sur machine vierge : `docker` « non reconnu » sur le PC de Youssef (Docker Desktop installé, mais terminal de VS Code ouvert avant l'installation, puis essai dans Ubuntu/WSL) | 09/12 | ✅ le 09/12 : PowerShell ouvert depuis le menu Démarrer ; ajout de `lancer.bat` (vérifie Docker, choisit l'option A/B) et d'une note dans le README |
 
 ---
 
@@ -134,8 +135,8 @@ portent la mention « Co-Authored-By: Claude ».
 
 | Tâche | Responsable | Échéance |
 |---|---|---|
-| Test sur machine vierge : `git clone` + `docker compose up` sur le PC de Youssef | les deux | ✏️ __/__ (48 h avant) |
+| Test sur machine vierge : `git clone` + `docker compose up` sur le PC de Youssef | les deux | ✅ fait le 09/12 |
 | Compléter les champs ✏️ de la fiche S1 et de cette fiche | les deux | ✏️ __/__ |
 | Répétition chronométrée à deux (`docs/soutenance/NOTES_ORATEUR.md`) | les deux | ✏️ __/__ |
 | Chacun sait expliquer toute l'architecture ; Youssef relit l'analyseur, le validateur et l'évaluation | les deux | avant la soutenance |
-| Tout dans le dépôt 48 h avant la soutenance | les deux | ✏️ __/__ |
+| Tout dans le dépôt 48 h avant la soutenance | les deux | samedi 12/12 au plus tard |
