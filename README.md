@@ -98,6 +98,22 @@ flowchart LR
 
 Prérequis : Docker Desktop (ou Docker Engine + Compose v2).
 
+**Sous Windows, le plus simple : double-cliquer sur `lancer.bat`.** Le script :
+1. vérifie que Docker est installé, et démarre Docker Desktop s'il n'est pas lancé ;
+2. choisit tout seul l'option B si Ollama est installé sur le PC (il télécharge le modèle s'il
+   manque), sinon l'option A ;
+3. lance les services, puis génère le trafic de démo si le top des requêtes est vide ;
+4. précharge le modèle (environ 1 minute), pour que la première analyse soit rapide ;
+5. ouvre l'interface dans le navigateur.
+
+Pour tout arrêter : `lancer.bat -Arreter`. Sans préchargement : `lancer.bat -SansPrechauffage`.
+
+> Installer Docker Desktop : https://www.docker.com/products/docker-desktop/ (garder
+> « Use WSL 2 », redémarrer si demandé, ouvrir Docker Desktop une première fois). Si la commande
+> `docker` n'est pas reconnue juste après l'installation, il faut fermer et rouvrir PowerShell.
+
+Les commandes ci-dessous font la même chose à la main (et marchent aussi sous Linux et macOS).
+
 **Option A – tout dans Docker** (machine avec ≥ 6 Go de RAM alloués à Docker) :
 
 ```bash
@@ -243,4 +259,5 @@ src/sql_agent/
 tests/            tests unitaires et d'intégration
 results/          rapports d'évaluation L2 / L3 et leurs analyses
 docs/             compte rendu, cadrage, feuille de route, fiches de suivi, scénarios dégradés
+lancer.bat        lanceur Windows (double-clic) ; appelle lancer.ps1
 ```
