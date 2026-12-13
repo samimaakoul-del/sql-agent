@@ -5,10 +5,7 @@
 | Équipe | Ahmed Sami Maakoul, Youssef Agoub |
 | Période | 29/11/2026 (après la fiche S2) → 06/12/2026 |
 | Dépôt | https://github.com/samimaakoul-del/sql-agent (état de `main` : `ba57cdc`) |
-| Soutenance | lundi 14/12/2026 à ✏️ __h__ |
-
-> ⚠️ **À compléter avant de rendre** : les lignes marquées ✏️ (heure de la soutenance, répétition,
-> partie personnelle de Youssef en §5).
+| Soutenance | lundi 14/12/2026 |
 
 ---
 
@@ -30,7 +27,7 @@ membre relue par l'autre, puis README, compte rendu, diapositives et test sur ma
 | README final (schéma d'architecture, résultats, limites) | les deux | 48 h avant | ✅ le 30/11, mis à jour à chaque PR | PR #15 |
 | Compte rendu (6 pages max) | les deux | 48 h avant | ✅ le 06/12 (5 pages) | PR #23, `docs/compte_rendu/COMPTE_RENDU.pdf` |
 | Diapositives + notes d'orateur minutées | les deux | 48 h avant | ✅ le 06/12 | PR #24, `docs/soutenance/` |
-| Répétition chronométrée (12 min + 8 min) | les deux | avant la soutenance | ✏️ faite le __/__ : durée mesurée __ min | — |
+| Répétition chronométrée (12 min + 8 min) | les deux | avant la soutenance | ⏳ prévue le 13/12, veille de la soutenance | `docs/soutenance/NOTES_ORATEUR.md` |
 | Test sur machine vierge (`git clone` + `docker compose up`) | les deux | 48 h avant | ✅ le 09/12 sur le PC de Youssef (16 Go de RAM, option A : LLM dans Docker), lancé avec `lancer.bat` : interface, base et LLM joignables, démo complète OK ; évaluation relancée : C5 = 15/15 refusées, base intacte | capture de l'interface et sortie de l'évaluation |
 | Extension bonus E1 (langage naturel → SQL) | – | si MVP complet | ❌ non faite (choix : priorité à la mesure et aux livrables) | — |
 
@@ -117,7 +114,7 @@ requêtes inédites dont 4 pièges, écrites et commitées avant les corrections
 | Membre | Tâches réalisées | Commits / PR |
 |---|---|---|
 | **Ahmed Sami Maakoul** | Scénarios dégradés ; README final ; mesure après F6 et mesure de l'agent complet avec le LLM (C6) ; correctif de la réécriture des dates ; préparation et test des fichiers de F3/F4 et F7, et des guides pour Youssef ; vérification de chaque PR de Youssef (fichiers comparés aux fichiers de référence, CI) ; compte rendu ; diapositives et notes d'orateur | 8 commits (`348710f`, `b98cafe`, `b4bc990`, `61e25e5`, `cb40a3f`, `4fec3ad`, `47073fa`, `fdcd29e`) ; PR #12, #13, #15, #17, #20, #23, #24 ; relecture des PR #14, #16, #18, #19, #21, #22 |
-| **Youssef Agoub** | CI GitHub Actions ; filtre SQL et journal d'audit (F6), puis correction de ses erreurs de copie ; intégration, lecture et commit de l'agent LLM et de la route `/explain` (F3/F4), puis de l'interface et de la route `/decision` (F7) ; ✏️ *(Youssef : ajoute ici ce que tu as fait toi-même, ce qui t'a posé problème et ce que tu sais maintenant expliquer seul au jury)* | 16 commits (CI : 7, F6 : 5, F3/F4 : 2, F7 : 2) ; PR #14, #16, #18, #19, #21, #22 ; relecture des PR #12, #13, #15, #17, #20, #23, #24 |
+| **Youssef Agoub** | CI GitHub Actions ; filtre SQL et journal d'audit (F6), puis correction de ses erreurs de copie ; intégration, lecture et commit de l'agent LLM et de la route `/explain` (F3/F4), puis de l'interface et de la route `/decision` (F7) ; installation de Docker Desktop et test sur machine vierge réussi le 09/12 sur son PC (16 Go, option A, `lancer.bat`, démo complète, C5 15/15) | 16 commits (CI : 7, F6 : 5, F3/F4 : 2, F7 : 2) ; PR #14, #16, #18, #19, #21, #22 ; relecture des PR #12, #13, #15, #17, #20, #23, #24 |
 
 Total du dépôt au 06/12 (hors fusions) : Ahmed Sami 25 commits, Youssef 17 commits.
 
@@ -136,7 +133,7 @@ portent la mention « Co-Authored-By: Claude ».
 | Tâche | Responsable | Échéance |
 |---|---|---|
 | Test sur machine vierge : `git clone` + `docker compose up` sur le PC de Youssef | les deux | ✅ fait le 09/12 |
-| Compléter les champs ✏️ de la fiche S1 et de cette fiche | les deux | ✏️ __/__ |
-| Répétition chronométrée à deux (`docs/soutenance/NOTES_ORATEUR.md`) | les deux | ✏️ __/__ |
+| Compléter les champs restants de la fiche S1 et de cette fiche | les deux | ✅ 13/12 |
+| Répétition chronométrée à deux (`docs/soutenance/NOTES_ORATEUR.md`) | les deux | 13/12 |
 | Chacun sait expliquer toute l'architecture ; Youssef relit l'analyseur, le validateur et l'évaluation | les deux | avant la soutenance |
 | Tout dans le dépôt 48 h avant la soutenance | les deux | samedi 12/12 au plus tard |
