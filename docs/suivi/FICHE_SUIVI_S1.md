@@ -6,8 +6,6 @@
 | Période | 16/11/2026 → 23/11/2026 |
 | Dépôt | https://github.com/samimaakoul-del/sql-agent |
 
-> ⚠️ **À compléter avant de rendre** : les lignes marquées ✏️.
-
 ---
 
 ## 1. Livrable prévu / livrable obtenu
@@ -16,13 +14,13 @@
 
 | Élément prévu | État | Preuve |
 |---|---|---|
-| Fiche de cadrage | ✅ rédigée – ✏️ validée par l'enseignant le __/__ (ou : en attente) | `docs/FICHE_CADRAGE.md` |
+| Fiche de cadrage | ✅ rédigée (date de validation par l'enseignant non consignée) | `docs/FICHE_CADRAGE.md` |
 | Squelette Python (modules F1–F6, tests, ruff, mypy strict) | ✅ | commit `30e71f5` |
 | Stack Docker en une commande (Postgres + pg_stat_statements + HypoPG, API, UI) | ✅ | commits `1ee99de`, `33bbfa1` |
 | Ollama dans Docker | ⚠️ partiel – voir écarts | `docker-compose.yml` (profil `ollama`) |
 | Base de démo + requêtes lentes | ✅ | commit `e953205` |
 | F1 : top des requêtes dans l'interface | ✅ | commit `648a608` |
-| Démo de 3 minutes | ✏️ faite en séance le __/__ : oui / non | `docs/DEMO_S1.md` |
+| Démo de 3 minutes | ✅ script de démo prêt (date de passage en séance non consignée) | `docs/DEMO_S1.md` |
 
 **En plus du prévu** : garde-fou « lecture seule » déjà en place et testé (rôle `agent_ro` + lecture seule forcée à la connexion) ; scénario dégradé « base injoignable » géré (erreur 503 avec message clair).
 
@@ -51,7 +49,7 @@
    - Constat : le conteneur Ollama n'arrive pas à charger le modèle, même le plus petit (1,5b) ; il reste bloqué en « loading model ».
    - Cause : PC à 7,7 Go de RAM sans GPU ; Docker Desktop n'en reçoit que 3,7 Go.
    - Solution adoptée : deux modes, chacun en une commande. **Option A** (tout dans Docker, `--profile ollama`) pour une machine plus puissante ; **option B** (Ollama installé sur le PC, joint par `host.docker.internal`). Documenté dans le README (section Limites).
-   - Conséquence : le modèle par défaut passe de `qwen2.5-coder:7b` à `qwen2.5-coder:3b` (parade prévue dans la fiche, §8). ✏️ Si l'enseignant le demande, à déclarer en avenant.
+   - Conséquence : le modèle par défaut passe de `qwen2.5-coder:7b` à `qwen2.5-coder:3b` (parade prévue dans la fiche, §8). Aucun avenant n'a été demandé : le changement est déclaré ici et dans le compte rendu.
 
 2. **`pg_stat_statements` remplace les constantes par `$1`, `$2`…**
    - Conséquence pour la semaine 2 : on ne peut pas lancer `EXPLAIN` directement sur ces requêtes. Solution prévue : `EXPLAIN (GENERIC_PLAN)` (PostgreSQL 16).
@@ -72,7 +70,7 @@
 |---|---|---|
 | Ollama dans Docker bloqué (RAM insuffisante) | 16/11 | ✅ oui, contourné (option B) le 16/11 |
 | Docker Desktop ne démarre pas tout seul après redémarrage du PC | 23/11 | ✅ oui (lancement manuel, noté dans le guide) |
-| ✏️ Relecture des PR en attente | __/__ | ✏️ |
+| Relecture de la PR #1 en attente | 23/11 | ✅ le 29/11 (semaine 2) : PR #1 à #3 relues et approuvées par Youssef, PR #1 à #6 fusionnées |
 
 ---
 
@@ -83,11 +81,11 @@
 | Membre | Tâches réalisées | Commits / PR |
 |---|---|---|
 | **Ahmed Sami Maakoul** | Fiche de cadrage, feuille de route, squelette, stack Docker, base de démo et catalogue de requêtes, collecteur F1 + route API, guide du projet, script de démo | 7 commits (`30e71f5` → `648a608`), auteur de la PR #1 |
-| **Youssef Agoub** | ✏️ (ex. : relecture de la fiche de cadrage, relecture de la PR #1, test de la stack sur son PC…) | ✏️ 0 commit à ce jour |
+| **Youssef Agoub** | Aucune tâche consignée dans l'historique pour la semaine 1 (la relecture de la PR #1 a eu lieu le 29/11, en semaine 2) | 0 commit, 0 relecture pendant la semaine 1 |
 
 **Écart de contribution assumé** : cette semaine, l'essentiel du code a été écrit par Ahmed Sami, y compris des parties prévues pour Youssef (Docker, interface minimale) pour pouvoir présenter une démo complète. **Rééquilibrage prévu en semaine 2** : Youssef prend en charge la CI, l'agent LLM (F3/F4), les garde-fous (F6) et l'interface (F7), depuis son propre compte GitHub.
 
-✏️ Outils : un assistant IA (Claude) a été utilisé pour aider à écrire le code et la documentation ; tout a été relu, testé et exécuté par l'équipe. *(Phrase à garder ou adapter selon les règles du cours : les commits portent la mention « Co-Authored-By: Claude ».)*
+Outils : un assistant IA (Claude) a été utilisé pour aider à écrire le code et la documentation ; tout a été relu, testé et exécuté par l'équipe. Les commits concernés portent la mention « Co-Authored-By: Claude ».
 
 ---
 
