@@ -2,7 +2,7 @@
 
 20 minutes : **12 min de présentation avec démo en direct**, puis **8 min de questions**.
 Minutage prévu : environ **11 min 20** (dont 5 min de démo), soit 40 s de marge.
-Diapositives : [DIAPOSITIVES.pdf](DIAPOSITIVES.pdf). Chacun répond seul à au moins une question (S4).
+Diapositives : [DIAPOSITIVES.pptx](DIAPOSITIVES.pptx) (PowerPoint, notes incluses) ou [DIAPOSITIVES.pdf](DIAPOSITIVES.pdf). Chacun répond seul à au moins une question (S4).
 
 ## Avant la séance (checklist)
 
