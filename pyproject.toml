@@ -14,6 +14,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "sql_agent.demo" = ["*.json"]
 "sql_agent.evaluation" = ["*.json"]
+"sql_agent.llm.maison" = ["poids/*.npz", "poids/*.json"]
 
 # --- Tests (D1) ---
 [tool.pytest.ini_options]
@@ -23,7 +24,8 @@ addopts = "--cov=sql_agent --cov-report=term-missing"
 
 [tool.coverage.run]
 # L'interface Streamlit est testée à la main (démo), pas par pytest
-omit = ["*/sql_agent/ui/app.py"]
+# L'entraînement du mini-LLM demande PyTorch (outil de dev, lancé à la main)
+omit = ["*/sql_agent/ui/app.py", "*/sql_agent/llm/maison/train.py"]
 
 # --- Style (D1) ---
 [tool.ruff]
@@ -42,3 +44,5 @@ select = ["E", "F", "I", "B", "UP"]
 python_version = "3.11"
 mypy_path = "src"
 strict = true
+# PyTorch n'est pas installé en CI (seulement pour entraîner le mini-LLM)
+exclude = ["src/sql_agent/llm/maison/train\\.py"]

@@ -1,0 +1,330 @@
+[
+  {
+    "id": "U01",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "règles",
+    "seconds": 3.4,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id, status)"
+    ],
+    "index_ok": true,
+    "explanation": "Parcours complet de orders (~1 000 000 lignes) pour filtrer sur customer_id, status : aucun index ne permet d'aller directement aux lignes utiles.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U02",
+    "expected_cause": "fonction_sur_colonne",
+    "found_cause": "fonction_sur_colonne",
+    "source": "règles",
+    "seconds": 2.0,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "customers(lower(email))"
+    ],
+    "index_ok": true,
+    "explanation": "La fonction lower() est appliquée à la colonne email : un index classique sur email est inutilisable. Il faut un index sur l'expression lower(email).",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U03",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "règles",
+    "seconds": 1.9,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "orders(total)"
+    ],
+    "index_ok": true,
+    "explanation": "Parcours complet de orders (~1 000 000 lignes) pour filtrer sur total : aucun index ne permet d'aller directement aux lignes utiles.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U04",
+    "expected_cause": "cast_empeche_index",
+    "found_cause": "cast_empeche_index",
+    "source": "règles",
+    "seconds": 2.1,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "orders(created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "La colonne created_at est convertie en date (« created_at::date ») : PostgreSQL doit convertir chaque ligne et ne peut pas utiliser d'index sur created_at. Réécrire la condition en intervalle sur created_at.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U05",
+    "expected_cause": null,
+    "found_cause": null,
+    "source": "règles",
+    "seconds": 2.1,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "Parcours complet de customers (~100 000 lignes) pour filtrer sur country : aucun index ne permet d'aller directement aux lignes utiles.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U06",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "règles",
+    "seconds": 1.8,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "orders(status, created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "Parcours complet de orders (~1 000 000 lignes) pour filtrer sur status, created_at : aucun index ne permet d'aller directement aux lignes utiles.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U07",
+    "expected_cause": "jointure_inefficace",
+    "found_cause": "jointure_inefficace",
+    "source": "règles",
+    "seconds": 1.8,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id)",
+      "customers(email)"
+    ],
+    "index_ok": true,
+    "explanation": "Jointure sur orders.customer_id sans index : toute la table orders est lue pour retrouver les lignes correspondantes. Un index sur orders(customer_id) permettrait d'aller les chercher directement. Parcours complet de customers (~100 000 lignes) pour filtrer sur email : aucun index ne permet d'aller directement aux lignes utiles.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U08",
+    "expected_cause": null,
+    "found_cause": null,
+    "source": "règles",
+    "seconds": 1.8,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "Parcours complet de orders (~1 000 000 lignes) pour filtrer sur total : aucun index ne permet d'aller directement aux lignes utiles.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U09",
+    "expected_cause": "joker_en_tete",
+    "found_cause": "joker_en_tete",
+    "source": "règles",
+    "seconds": 1.2,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "Le motif commence par « % » : un index B-tree sur full_name ne peut pas aider (il trie par début de texte). Solutions : éviter le joker en tête, ou un index trigramme (extension pg_trgm).",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U10",
+    "expected_cause": "fonction_sur_colonne",
+    "found_cause": "fonction_sur_colonne",
+    "source": "règles",
+    "seconds": 2.2,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "La fonction extract() est appliquée à la colonne created_at : un index sur created_at est inutilisable, et un index sur l'expression n'est pas toujours possible (fonction non immuable sur timestamptz). Réécrire la condition directement sur created_at, par exemple en intervalle « created_at >= début AND created_at < fin ».",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U11",
+    "expected_cause": "jointure_inefficace",
+    "found_cause": "jointure_inefficace",
+    "source": "règles",
+    "seconds": 1.8,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "order_items(order_id)",
+      "orders(customer_id)"
+    ],
+    "index_ok": true,
+    "explanation": "Jointure sur order_items.order_id sans index : toute la table order_items est lue pour retrouver les lignes correspondantes. Un index sur order_items(order_id) permettrait d'aller les chercher directement. Parcours complet de orders (~1 000 000 lignes) pour filtrer sur customer_id : aucun index ne permet d'aller directement aux lignes utiles.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U12",
+    "expected_cause": "tri_sans_index",
+    "found_cause": "tri_sans_index",
+    "source": "règles",
+    "seconds": 1.7,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "orders(created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "Pour renvoyer quelques lignes triées par created_at, PostgreSQL lit et trie toute la table orders. Un index sur created_at fournit les lignes déjà triées (il peut être lu dans les deux sens, ASC ou DESC).",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U13",
+    "expected_cause": null,
+    "found_cause": null,
+    "source": "règles",
+    "seconds": 0.6,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "Aucun problème détecté dans le plan d'exécution.",
+    "proposed_ok": null,
+    "llm_message": "Aucun problème détecté par les règles : le LLM n'est pas sollicité."
+  },
+  {
+    "id": "U14",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "règles",
+    "seconds": 2.0,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id, total)"
+    ],
+    "index_ok": true,
+    "explanation": "Parcours complet de orders (~1 000 000 lignes) pour filtrer sur customer_id : aucun index ne permet d'aller directement aux lignes utiles. Comme la requête trie ensuite par total, un index (customer_id, total) fournit directement les lignes filtrées et déjà triées.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U15",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "règles",
+    "seconds": 1.8,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "order_items(quantity)"
+    ],
+    "index_ok": true,
+    "explanation": "Parcours complet de order_items (~2 500 000 lignes) pour filtrer sur quantity : aucun index ne permet d'aller directement aux lignes utiles.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U16",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "règles",
+    "seconds": 1.9,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "customers(email)"
+    ],
+    "index_ok": true,
+    "explanation": "Parcours complet de customers (~100 000 lignes) pour filtrer sur email : aucun index ne permet d'aller directement aux lignes utiles.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U17",
+    "expected_cause": "cast_empeche_index",
+    "found_cause": "cast_empeche_index",
+    "source": "règles",
+    "seconds": 1.7,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": false,
+    "explanation": "La colonne total est convertie en integer (« total::integer ») : PostgreSQL doit convertir chaque ligne et ne peut pas utiliser d'index sur total. Réécrire la condition en intervalle sur total.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U18",
+    "expected_cause": null,
+    "found_cause": null,
+    "source": "règles",
+    "seconds": 1.6,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "Jointure sur order_items.product_id sans index : toute la table order_items est lue pour retrouver les lignes correspondantes. Un index sur order_items(product_id) permettrait d'aller les chercher directement.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U19",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "règles",
+    "seconds": 2.1,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "customers(created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "Parcours complet de customers (~100 000 lignes) pour filtrer sur created_at : aucun index ne permet d'aller directement aux lignes utiles.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  },
+  {
+    "id": "U20",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "règles",
+    "seconds": 2.0,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id, created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "Parcours complet de orders (~1 000 000 lignes) pour filtrer sur customer_id, created_at : aucun index ne permet d'aller directement aux lignes utiles.",
+    "proposed_ok": null,
+    "llm_message": "Réponse sans explication."
+  }
+]

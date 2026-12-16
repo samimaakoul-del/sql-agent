@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import statistics
 import time
 from dataclasses import asdict, dataclass
@@ -20,6 +21,7 @@ from pathlib import Path
 import httpx
 
 from sql_agent.evaluation.run import C6_TARGETS, _load_split
+from sql_agent.llm.maison.format import split_columns
 
 API_URL = os.getenv("API_URL", "http://localhost:8000")
 
@@ -37,6 +39,29 @@ class LLMResult:
     accepted: list[str]  # index retenus par HypoPG
     index_ok: bool
     explanation: str
+    proposed_ok: bool | None = None  # les index proposés PAR LE MODÈLE sont-ils les bons ?
+    llm_message: str | None = None  # pourquoi le modèle n'a pas été utilisé
+
+
+_DDL = re.compile(
+    r"(?is)^\s*create\s+index\s+(?:\w+\s+)?on\s+(?:public\.)?(\w+)\s*\((.*)\)\s*;?\s*$"
+)
+
+
+def ddl_to_spec(ddl: str) -> str | None:
+    """« CREATE INDEX ON t (a, (lower(b))) » -> « t(a, lower(b)) », la forme des annotations."""
+    m = _DDL.match(ddl)
+    if not m:
+        return None
+    cols = []
+    for raw in split_columns(m.group(2)):
+        c = " ".join(raw.lower().split())
+        if c.startswith("(") and c.endswith(")"):
+            c = c[1:-1].strip()
+        if re.search(r"[*/+-]", c) and "(" not in c:
+            c = f"({c})"  # un calcul garde ses parenthèses : order_items((a * b))
+        cols.append(c)
+    return f"{m.group(1).lower()}({', '.join(cols)})"
 
 
 def measure(api_url: str = API_URL) -> list[LLMResult]:
@@ -64,6 +89,12 @@ def measure(api_url: str = API_URL) -> list[LLMResult]:
                 accepted=accepted,
                 index_ok=q.indexes_match(set(accepted)),
                 explanation=body["explanation"],
+                proposed_ok=q.indexes_match(
+                    {s for s in map(ddl_to_spec, body["proposed_indexes"]) if s}
+                )
+                if body["source"] == "llm"
+                else None,
+                llm_message=body.get("llm_message"),
             )
         )
         print(f"{q.id} {body['source']:7} {seconds:5.1f} s  {body['primary_cause']}")
@@ -120,15 +151,19 @@ def report(results: list[LLMResult]) -> str:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Évalue l'agent complet avec le LLM.")
     parser.add_argument("--out", default="results", help="dossier de sortie")
+    parser.add_argument(
+        "--suffixe", default="", help="ex. « maison » : écrit resultats_LLM_maison.md/.json"
+    )
     args = parser.parse_args(argv)
     results = measure()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "resultats_LLM.md").write_text(report(results), encoding="utf-8")
-    (out / "resultats_LLM.json").write_text(
+    name = f"resultats_LLM_{args.suffixe}" if args.suffixe else "resultats_LLM"
+    (out / f"{name}.md").write_text(report(results), encoding="utf-8")
+    (out / f"{name}.json").write_text(
         json.dumps([asdict(r) for r in results], ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print(f"Rapport écrit dans {out / 'resultats_LLM.md'}")
+    print(f"Rapport écrit dans {out / (name + '.md')}")
 
 
 if __name__ == "__main__":

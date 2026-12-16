@@ -196,6 +196,22 @@ carte graphique.
 Progression : C2 passe de 75 % (règles L2 sur test2) à 100 %. Le protocole et les biais sont
 détaillés dans [ANALYSE_L3.md](results/ANALYSE_L3.md).
 
+## Comparaison avec un mini-LLM entraîné par l'équipe (ajout du 16/12, demande du jury)
+
+Un petit modèle de langage (0,89 M paramètres) a été **entraîné de zéro** sur le PC, en
+46 minutes, pour la même tâche que qwen : proposer les index et expliquer. Il se branche avec
+`LLM_BACKEND=maison` (`ollama` reste le moteur par défaut). Sur test2 :
+
+| Moteur | Réponses utilisables | Index proposés corrects | Temps du modèle (médiane) |
+|---|---|---|---|
+| Mini-LLM non entraîné (témoin) | 0/19 | 0/19 | – |
+| Mini-LLM maison entraîné | 19/19 | 15/19 | 0,6 s |
+| qwen2.5-coder:3b (Ollama) | 19/19 | 12/19 | 22,8 s |
+
+Il est meilleur et bien plus rapide sur les 6 causes qu'il a apprises, mais il ne sait rien
+faire d'autre et ses explications sont des phrases apprises. Méthode, erreurs et limites :
+[docs/MINI_LLM.md](docs/MINI_LLM.md).
+
 ## Limites connues (par ordre d'importance)
 
 1. **Le LLM est lent sur processeur et peut se tromper dans son explication.** C6 n'est atteint

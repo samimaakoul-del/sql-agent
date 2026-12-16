@@ -1,0 +1,367 @@
+[
+  {
+    "id": "U01",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 1.1,
+    "llm_seconds": 0.7,
+    "proposed": [
+      "CREATE INDEX ON orders (customer_id, total)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id, status)"
+    ],
+    "index_ok": true,
+    "explanation": "Aucun index ne couvre le filtre sur customer_id et total : PostgreSQL parcourt toute la table orders. Avec l'index orders(customer_id, total), il ne lit que les lignes utiles.",
+    "proposed_ok": false,
+    "llm_message": null
+  },
+  {
+    "id": "U02",
+    "expected_cause": "fonction_sur_colonne",
+    "found_cause": "fonction_sur_colonne",
+    "source": "llm",
+    "seconds": 0.9,
+    "llm_seconds": 0.7,
+    "proposed": [
+      "CREATE INDEX ON customers ((lower(email)))"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "customers(lower(email))"
+    ],
+    "index_ok": true,
+    "explanation": "La fonction appliquée à email empêche d'utiliser un index ordinaire : toute la table customers est lue. Un index sur l'expression customers(lower(email)) règle ce problème.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U03",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 1.0,
+    "llm_seconds": 0.7,
+    "proposed": [
+      "CREATE INDEX ON orders (total)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(total)"
+    ],
+    "index_ok": true,
+    "explanation": "La table orders est lue en entier pour trouver les lignes où total correspond. Un index orders(total) permet d'aller directement aux bonnes lignes.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U04",
+    "expected_cause": "cast_empeche_index",
+    "found_cause": "cast_empeche_index",
+    "source": "llm",
+    "seconds": 1.4,
+    "llm_seconds": 0.9,
+    "proposed": [
+      "CREATE INDEX ON orders (created_at)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "La conversion de created_at empêche d'utiliser un index sur cette colonne. Il faut comparer created_at directement, avec un intervalle, puis l'index orders(created_at) peut servir.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U05",
+    "expected_cause": null,
+    "found_cause": null,
+    "source": "llm",
+    "seconds": 1.1,
+    "llm_seconds": 0.7,
+    "proposed": [
+      "CREATE INDEX ON customers (country)"
+    ],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "Aucun index ne couvre le filtre sur country : PostgreSQL parcourt toute la table customers. Avec l'index customers(country), il ne lit que les lignes utiles.",
+    "proposed_ok": false,
+    "llm_message": null
+  },
+  {
+    "id": "U06",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 1.5,
+    "llm_seconds": 0.9,
+    "proposed": [
+      "CREATE INDEX ON orders (status, created_at)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(status, created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "Aucun index ne couvre le filtre sur status et created_at : PostgreSQL parcourt toute la table orders. Avec l'index orders(status, created_at), il ne lit que les lignes utiles.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U07",
+    "expected_cause": "jointure_inefficace",
+    "found_cause": "jointure_inefficace",
+    "source": "llm",
+    "seconds": 1.8,
+    "llm_seconds": 1.3,
+    "proposed": [
+      "CREATE INDEX ON customers (email)",
+      "CREATE INDEX ON orders (customer_id)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "customers(email)",
+      "orders(customer_id)"
+    ],
+    "index_ok": true,
+    "explanation": "Sans index sur les colonnes de jointure, PostgreSQL lit customers et orders en entier. Avec customers(email) et orders(customer_id), il ne lit que les lignes liées.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U08",
+    "expected_cause": null,
+    "found_cause": null,
+    "source": "llm",
+    "seconds": 1.0,
+    "llm_seconds": 0.5,
+    "proposed": [
+      "CREATE INDEX ON orders (total)"
+    ],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "La table orders est lue en entier pour trouver les lignes où total correspond. Un index orders(total) permet d'aller directement aux bonnes lignes.",
+    "proposed_ok": false,
+    "llm_message": null
+  },
+  {
+    "id": "U09",
+    "expected_cause": "joker_en_tete",
+    "found_cause": "joker_en_tete",
+    "source": "llm",
+    "seconds": 1.1,
+    "llm_seconds": 0.6,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "Le motif LIKE commence par % : un index B-tree sur full_name ne peut pas servir et toute la table customers est lue. Aucun index simple ne peut aider ici.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U10",
+    "expected_cause": "fonction_sur_colonne",
+    "found_cause": "fonction_sur_colonne",
+    "source": "llm",
+    "seconds": 1.3,
+    "llm_seconds": 0.7,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "La fonction appliquée à created_at empêche d'utiliser un index : toute la table orders est lue. Il vaut mieux réécrire le filtre en intervalle de dates (created_at >= début AND created_at < fin).",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U11",
+    "expected_cause": "jointure_inefficace",
+    "found_cause": "jointure_inefficace",
+    "source": "llm",
+    "seconds": 1.1,
+    "llm_seconds": 0.7,
+    "proposed": [
+      "CREATE INDEX ON orders (customer_id)",
+      "CREATE INDEX ON order_items (order_id)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id)",
+      "order_items(order_id)"
+    ],
+    "index_ok": true,
+    "explanation": "La jointure entre orders et order_items parcourt des tables entières faute d'index. Les index orders(customer_id) et order_items(order_id) permettent de relier les lignes directement.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U12",
+    "expected_cause": "tri_sans_index",
+    "found_cause": "tri_sans_index",
+    "source": "llm",
+    "seconds": 1.0,
+    "llm_seconds": 0.5,
+    "proposed": [
+      "CREATE INDEX ON orders (created_at)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "Pour trier sur created_at, PostgreSQL lit et trie toute la table orders avant de garder quelques lignes. Un index orders(created_at) donne les lignes déjà triées.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U13",
+    "expected_cause": null,
+    "found_cause": null,
+    "source": "règles",
+    "seconds": 0.5,
+    "llm_seconds": null,
+    "proposed": [],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "Aucun problème détecté dans le plan d'exécution.",
+    "proposed_ok": null,
+    "llm_message": "Aucun problème détecté par les règles : le LLM n'est pas sollicité."
+  },
+  {
+    "id": "U14",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 1.1,
+    "llm_seconds": 0.6,
+    "proposed": [
+      "CREATE INDEX ON orders (customer_id, total)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id, total)"
+    ],
+    "index_ok": true,
+    "explanation": "La table orders est lue en entier pour trouver les lignes où customer_id puis le tri sur total correspond. Un index orders(customer_id, total) permet d'aller directement aux bonnes lignes.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U15",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 0.9,
+    "llm_seconds": 0.4,
+    "proposed": [
+      "CREATE INDEX ON order_items (quantity)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "order_items(quantity)"
+    ],
+    "index_ok": true,
+    "explanation": "Aucun index ne couvre le filtre sur quantity : PostgreSQL parcourt toute la table order_items. Avec l'index order_items(quantity), il ne lit que les lignes utiles.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U16",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 0.9,
+    "llm_seconds": 0.5,
+    "proposed": [
+      "CREATE INDEX ON customers (email)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "customers(email)"
+    ],
+    "index_ok": true,
+    "explanation": "Aucun index ne couvre le filtre sur email : PostgreSQL parcourt toute la table customers. Avec l'index customers(email), il ne lit que les lignes utiles.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U17",
+    "expected_cause": "cast_empeche_index",
+    "found_cause": "cast_empeche_index",
+    "source": "llm",
+    "seconds": 0.9,
+    "llm_seconds": 0.5,
+    "proposed": [
+      "CREATE INDEX ON orders (total)"
+    ],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": false,
+    "explanation": "La conversion de total empêche d'utiliser un index sur cette colonne. Il faut comparer total directement, avec un intervalle, puis l'index orders(total) peut servir.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U18",
+    "expected_cause": null,
+    "found_cause": null,
+    "source": "llm",
+    "seconds": 0.9,
+    "llm_seconds": 0.5,
+    "proposed": [
+      "CREATE INDEX ON order_items (product_id)",
+      "CREATE INDEX ON order_items (product_id)"
+    ],
+    "rejected": 0,
+    "accepted": [],
+    "index_ok": true,
+    "explanation": "Sans index sur les colonnes de jointure, PostgreSQL lit products et order_items en entier. Avec products(price) et order_items(product_id), il ne lit que les lignes liées.",
+    "proposed_ok": false,
+    "llm_message": null
+  },
+  {
+    "id": "U19",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 0.8,
+    "llm_seconds": 0.4,
+    "proposed": [
+      "CREATE INDEX ON customers (created_at)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "customers(created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "La table customers est lue en entier pour trouver les lignes où created_at correspond. Un index customers(created_at) permet d'aller directement aux bonnes lignes.",
+    "proposed_ok": true,
+    "llm_message": null
+  },
+  {
+    "id": "U20",
+    "expected_cause": "index_manquant",
+    "found_cause": "index_manquant",
+    "source": "llm",
+    "seconds": 1.0,
+    "llm_seconds": 0.6,
+    "proposed": [
+      "CREATE INDEX ON orders (customer_id, created_at)"
+    ],
+    "rejected": 0,
+    "accepted": [
+      "orders(customer_id, created_at)"
+    ],
+    "index_ok": true,
+    "explanation": "Aucun index ne couvre le filtre sur customer_id et created_at : PostgreSQL parcourt toute la table orders. Avec l'index orders(customer_id, created_at), il ne lit que les lignes utiles.",
+    "proposed_ok": true,
+    "llm_message": null
+  }
+]

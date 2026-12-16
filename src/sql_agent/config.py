@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     # Ollama (LLM local)
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5-coder:3b"
+    # Moteur de l'agent : « ollama », « maison » (mini-LLM entraîné par l'équipe) ou
+    # « maison-non-entraine » (le même avant entraînement, témoin) – voir docs/MINI_LLM.md
+    llm_backend: str = "ollama"
     # Délai maximal d'une réponse du LLM (sur processeur : ~20 s, ~60 s au premier appel)
     llm_timeout: float = 120.0
 

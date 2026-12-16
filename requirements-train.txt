@@ -1,0 +1,5 @@
+# Entraînement du mini-LLM maison (docs/MINI_LLM.md) – pas nécessaire pour lancer l'agent.
+# PyTorch version processeur seule (environ 200 Mo) :
+#   pip install -r requirements-train.txt --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+-r requirements.txt
+torch==2.5.1

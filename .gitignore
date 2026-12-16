@@ -24,3 +24,6 @@ logs/
 .idea/
 Thumbs.db
 .DS_Store
+
+# Jeu d'entraînement du mini-LLM (régénéré par python -m sql_agent.llm.maison.data)
+data/

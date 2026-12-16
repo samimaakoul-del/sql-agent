@@ -65,6 +65,7 @@ services:
       DATABASE_URL: postgresql://agent_ro:agent_ro@db:5432/shop   # rôle LECTURE SEULE
       OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5-coder:3b}
+      LLM_BACKEND: ${LLM_BACKEND:-ollama}   # ollama | maison | maison-non-entraine
     extra_hosts:
       - "host.docker.internal:host-gateway"   # accès à l'Ollama du PC (option B), aussi sous Linux
     ports:

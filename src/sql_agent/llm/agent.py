@@ -11,8 +11,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from sql_agent.analyzer.models import Diagnosis, TableInfo
-from sql_agent.config import settings
 from sql_agent.llm import client
+from sql_agent.llm.maison import backend as maison
 from sql_agent.llm.prompts import SYSTEM, build_prompt
 
 ATTEMPTS = 2  # une nouvelle tentative si la réponse est inutilisable, puis abandon propre
@@ -54,7 +54,12 @@ def advise(diagnosis: Diagnosis, tables: dict[str, TableInfo]) -> LLMAdvice:
     last_error: client.LLMError | None = None
     for attempt in range(1, ATTEMPTS + 1):
         try:
-            explanation, indexes, rewrite = _clean(client.ollama_chat(SYSTEM, user))
+            raw = (
+                maison.answer(diagnosis, tables)
+                if maison.is_active()
+                else (client.ollama_chat(SYSTEM, user))
+            )
+            explanation, indexes, rewrite = _clean(raw)
         except client.LLMError as exc:
             last_error = exc
             continue
@@ -62,7 +67,7 @@ def advise(diagnosis: Diagnosis, tables: dict[str, TableInfo]) -> LLMAdvice:
             explanation=explanation,
             indexes=indexes,
             rewrite=rewrite,
-            model=settings.ollama_model,
+            model=maison.label(),
             seconds=round(time.perf_counter() - start, 1),
             attempts=attempt,
         )
